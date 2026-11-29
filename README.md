@@ -4,6 +4,10 @@
 
 [下载 Windows x64 版本](https://github.com/shmilyfuu/GenshinAccountSwitcher/releases/latest)
 
+## 界面预览
+
+![原神账号管理界面](docs/screenshot.png)
+
 ## 功能
 
 - 保存、识别、切换、更新及删除多个本地账号。
