@@ -1,87 +1,75 @@
 # 原神账号管理
 
-面向《原神》国服 Windows 客户端的本地账号管理与登录态切换工具。当前主版本使用原生 C++20 + WinUI 3 / C++/WinRT 实现。
+面向《原神》国服 Windows 客户端的本地账号管理和游戏启动工具，使用 C++20、WinUI 3 和 C++/WinRT 实现。
 
-程序只处理当前 Windows 用户自己的本地登录态，不上传账号数据，不包含遥测、云同步或远程服务。账号凭据通过 Windows DPAPI `CurrentUser` 加密后保存在程序目录旁的 `data` 文件夹中。
+[下载 Windows x64 版本](https://github.com/shmilyfuu/GenshinAccountSwitcher/releases/latest)
 
 ## 功能
 
-- 读取《原神》国服当前登录账号
-- 保存多个本地账号并通过 UID 识别
-- 一键切换已保存账号
-- 单独启动游戏，不隐式执行账号切换
-- 游戏运行期间禁止修改登录注册表
-- 自动检测通过 HoYoPlay、快捷方式或其他方式启动的 `YuanShen.exe`
-- 游戏退出后重新读取最终登录态，并在 UID 唯一匹配时自动同步更新后的登录凭据
-- 添加、更新、重命名、删除账号
-- 切换前创建恢复快照，失败时校验并按需恢复
-- 自动读取 HoYoPlay 国服安装路径，也支持手动指定 `YuanShen.exe`
-- 本地日志与数据目录快捷入口
-- 固定尺寸 WinUI 3 界面
-
-## 数据目录
-
-程序采用便携目录结构。运行后会在 EXE 同级生成：
-
-```text
-GenshinAccountSwitcher.exe
-data\
-├─ accounts.json
-├─ settings.json
-├─ accounts\
-│  ├─ <AccountId>.dat
-│  └─ previous\
-├─ recovery\
-└─ logs\
-```
-
-`.dat` 文件使用 Windows DPAPI `CurrentUser` 加密，因此只能由创建这些数据的同一 Windows 用户解密。`accounts.json` 不保存原始登录凭据。
-
-如果程序所在目录不可写，程序会直接提示将其移动到普通可写目录，不会自动改用 `%LOCALAPPDATA%`。
+- 保存、识别、切换、更新及删除多个本地账号。
+- 通过 UID 识别当前账号，游戏退出后自动同步登录态。
+- 切换前保存恢复快照，登录凭据使用 Windows DPAPI CurrentUser 加密。
+- 自动识别或手动选择游戏目录，独立启动游戏。
+- 托盘菜单、单实例运行、游戏进程检测、窗口位置记忆。
+- 帧率解锁和 ReShade 可选组件，支持组件检测、下载及修复。
+- ReShade 插件、着色器、纹理、预设和框架目录快捷入口。
 
 ## 使用
 
-1. 从 Releases 下载最新 Windows x64 压缩包并解压。
-2. 运行 `GenshinAccountSwitcher.exe`。
-3. 如果当前已经登录《原神》，点击“添加当前账号”保存当前登录态。
-4. 在“已保存账号”列表选择目标账号后点击“切换账号”。
-5. 点击“启动游戏”只负责启动当前注册表状态对应的游戏，不会再次执行账号切换。
+1. 下载 Windows x64 ZIP，解压到普通可写目录。
+2. 运行 `GenshinAccountSwitcher.exe`，在当前账号区域添加已登录的账号。
+3. 在账号列表选择目标账号，点击「切换账号」。点击「启动游戏」启动当前账号。
+4. 游戏目录可以在右侧选择；帧率解锁与 ReShade 可按需启用。
+5. 缺少组件时，可使用对应区域的下载或修复按钮。ReShade 资源可通过「管理 ReShade」打开。
 
-游戏运行时，账号凭据相关写入会被阻止。退出游戏后程序会等待注册表状态收敛，再处理最终账号状态。
+游戏运行期间禁止切换或修改登录凭据。退出游戏后自动读取最终登录态。
+
+## 可选组件
+
+| 组件 | 来源 | 说明 |
+| --- | --- | --- |
+| 帧率解锁 | [genshin-fps-unlock](https://github.com/34736384/genshin-fps-unlock) | 基于上游源码构建，适配本管理器的后台运行模式。上游采用 MIT 许可证，后台程序及依赖随版本发布。 |
+| ReShade | [OpenHoYoShade](https://github.com/DuolaD/HoYoShade) | 基于上游 V3.0.0-Beta.9 框架集成，独立管理 ReShade 资源；由管理器从上游发行页获取。 |
+
+组件下载进行 SHA256 校验。ReShade 框架修复保留已有插件、着色器、纹理、预设及截图。帧率组件需要 Windows 管理员权限确认。OpenHoYoShade 与 ReShade 的许可证随上游组件提供。
+
+## 目录结构
+
+```text
+GenshinAccountSwitcher.exe
+data/
+├── accounts.json
+├── settings.json
+├── window-position.json
+├── fps-settings.json
+├── accounts/
+├── recovery/
+└── logs/
+fps-worker/
+components/
+OpenHoYoShade/
+├── InjectResource/
+├── LauncherResource/
+├── reshade-shaders/
+│   ├── Addons/
+│   ├── Shaders/
+│   └── Textures/
+├── Presets/
+└── ScreenShot/
+```
+
+更新软件时保留原有 `data` 和 `OpenHoYoShade` 目录。登录凭据仅可由创建数据的同一 Windows 用户解密。
 
 ## 构建
 
-当前主版本位于：
+主程序：`native-winui3/src/`，C++20、Windows App SDK 1.7、C++/WinRT、Windows SDK、Visual Studio 2022。
 
-```text
-native-winui3/src/
-```
+帧率后台：`fps-worker/`，.NET 10，Windows x64 自包含发布。
 
-主要依赖：
+GitHub Actions 构建主程序和配套帧率组件，并生成 Windows x64 ZIP 及 SHA256 校验文件。
 
-- C++20
-- WinUI 3 / Windows App SDK 1.7
-- C++/WinRT
-- Windows SDK
-- Visual Studio 2022 C++ 工具链
+## 隐私与风险
 
-仓库内 `.github/workflows/build-native-winui3.yml` 可在 Windows runner 上构建 x64 Release 包。
+账号数据保存在本机，不上传账号凭据，不包含遥测。联网功能用于打开项目来源及下载组件。
 
-## 分支
-
-- `main`：当前 Native WinUI 3 版本
-- `legacy-wpf`：早期 WPF/.NET 实现归档
-- `winui3-ui-prototype`：早期 WinUI 3 界面验证分支
-
-## 隐私与安全
-
-- 不上传账号数据
-- 不使用管理员权限
-- 不包含遥测
-- 不向广告商或第三方服务发送数据
-- 登录凭据只保存在本机，并由 DPAPI `CurrentUser` 加密
-- 仓库本身不包含用户运行后生成的 `data` 目录或账号凭据
-
-## 说明
-
-本项目为非官方工具，与米哈游 / HoYoverse 无隶属或授权关系。使用前请自行了解并承担本地账号数据管理相关风险。
+本项目为非官方工具，与米哈游 / HoYoverse 无隶属或授权关系。第三方游戏修改组件可能受到游戏服务条款及反作弊机制限制，并可能带来账号处罚风险。请自行判断是否启用。

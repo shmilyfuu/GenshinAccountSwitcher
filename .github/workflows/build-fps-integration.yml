@@ -1,16 +1,16 @@
-name: Build FPS Integration Preview
+name: Build Windows x64
 
 on:
   workflow_dispatch:
   push:
-    branches: [ feature/fps-integration, feature/third-party-launch ]
+    branches: [ main, feature/fps-integration, feature/third-party-launch ]
     paths:
       - 'native-winui3/src/**'
       - 'fps-worker/**'
       - '.github/workflows/build-fps-integration.yml'
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build:
@@ -149,6 +149,9 @@ jobs:
           }
           Compress-Archive -Path "$dist\*" -DestinationPath .\GenshinAccountSwitcher-FPSIntegration-x64.zip -Force
           Get-Item .\GenshinAccountSwitcher-FPSIntegration-x64.zip | Format-Table Name,Length
+          Copy-Item .\GenshinAccountSwitcher-FPSIntegration-x64.zip .\GenshinAccountSwitcher-Windows-x64.zip
+          $hash = (Get-FileHash .\GenshinAccountSwitcher-Windows-x64.zip -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$hash  GenshinAccountSwitcher-Windows-x64.zip" | Set-Content -Encoding ascii .\GenshinAccountSwitcher-Windows-x64.zip.sha256
 
       - name: Upload preview
         uses: actions/upload-artifact@v4
@@ -168,3 +171,27 @@ jobs:
             .\native-winui3\src\dist\components\fps-worker.zip.sha256
           retention-days: 14
           if-no-files-found: error
+
+
+      - name: Publish v1.1.0
+        if: github.ref == 'refs/heads/main'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view v1.1.0 *> $null
+          if ($LASTEXITCODE -eq 0) {
+            Write-Host 'Release v1.1.0 already exists.'
+            exit 0
+          }
+          $notes = @'
+          - 左右分栏账号及游戏设置界面
+          - 托盘、单实例、窗口位置记忆
+          - FPS 解锁及本地 ReShade 组件管理
+          - 组件来源、下载修复、SHA256 校验
+          - 保留本地账号数据和用户 ReShade 资源
+
+          下载 Windows x64 ZIP，解压运行。更新时保留 data 和 OpenHoYoShade 目录。可选第三方组件存在游戏账号风险，请自行判断。
+          '@
+          gh release create v1.1.0 .\GenshinAccountSwitcher-Windows-x64.zip .\GenshinAccountSwitcher-Windows-x64.zip.sha256 .\native-winui3\src\dist\components\fps-worker.zip .\native-winui3\src\dist\components\fps-worker.zip.sha256 --target "$env:GITHUB_SHA" --title "原神账号管理 v1.1.0" --notes $notes --latest
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

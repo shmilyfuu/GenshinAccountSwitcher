@@ -126,6 +126,8 @@ namespace winrt::GenshinAccountSwitcher::implementation
         static bool IdentitySnapshotEquals(gas::RegistrySnapshot const& a, gas::RegistrySnapshot const& b) noexcept;
 
         void ConfigureFixedWindow();
+        void RememberWindowPosition() noexcept;
+        bool m_installingComponent{ false };
         void ApplyWindowIcon();
         void StartEnhancedMonitoring();
         void DiscoverCurrentSessionGame();

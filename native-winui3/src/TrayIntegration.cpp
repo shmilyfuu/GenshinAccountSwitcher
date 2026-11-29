@@ -106,6 +106,7 @@ namespace winrt::GenshinAccountSwitcher::implementation
     void MainWindow::HideToTray()
     {
         if (!m_trayWindow || !m_trayIconAdded) return;
+        RememberWindowPosition();
         HideTrayMenu();
 
         // Cancel a pending frame-synchronized reveal while the HWND is hidden.
@@ -599,8 +600,17 @@ namespace winrt::GenshinAccountSwitcher::implementation
         if (message == WM_SIZE && wParam == SIZE_MINIMIZED && self->m_trayIconAdded)
             self->HideToTray();
 
+        if (message == WM_EXITSIZEMOVE)
+            self->RememberWindowPosition();
+
         if (message == WM_CLOSE && !self->m_appExiting)
         {
+            if (self->m_installingComponent)
+            {
+                self->SetStatus(L"组件正在安装，请完成后退出。");
+                return 0;
+            }
+            self->RememberWindowPosition();
             self->m_appExiting = true;
             if (self->m_mainRevealPending)
             {

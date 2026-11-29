@@ -99,6 +99,8 @@ namespace gas
         std::filesystem::path const& DataDirectory() const noexcept { return m_dataDirectory; }
         std::filesystem::path const& LogFile() const noexcept { return m_logFile; }
         bool RecoveryExists() const;
+        std::optional<POINT> LoadWindowPosition() const noexcept;
+        void SaveWindowPosition(POINT position) const noexcept;
 
         CurrentState DetectCurrentState();
         CurrentProbe ProbeCurrent();

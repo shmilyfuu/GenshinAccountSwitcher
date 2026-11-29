@@ -1129,6 +1129,7 @@ namespace winrt::GenshinAccountSwitcher::implementation
             MainWindow* owner;
             ~BusyGuard()
             {
+                owner->m_installingComponent = false;
                 owner->m_operationBusy = false;
                 owner->ComponentProgress().Visibility(Visibility::Collapsed);
                 owner->RefreshLaunchSettingsUi();
@@ -1136,6 +1137,7 @@ namespace winrt::GenshinAccountSwitcher::implementation
         } busy{ this };
         auto name = std::wstring(fps ? L"帧率组件" : L"OpenHoYoShade");
         if (!(co_await ConfirmAsync(L"安装组件", L"下载并安装 " + name + L"？", L"安装"))) co_return;
+        m_installingComponent = true;
         ComponentProgress().Visibility(Visibility::Visible);
         ComponentProgressText().Text(L"正在准备组件…");
         auto queue = DispatcherQueue();
@@ -1151,6 +1153,7 @@ namespace winrt::GenshinAccountSwitcher::implementation
             });
         });
         co_await ui;
+        m_installingComponent = false;
         ComponentProgress().Visibility(Visibility::Collapsed);
         SetStatus(result.message);
         if (!result.success) co_await ShowMessageAsync(L"组件安装失败", result.message);

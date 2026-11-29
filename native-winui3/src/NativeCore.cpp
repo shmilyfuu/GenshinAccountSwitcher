@@ -239,6 +239,34 @@ namespace gas
         LoadAccounts();
     }
 
+    std::optional<POINT> AppCore::LoadWindowPosition() const noexcept
+    {
+        try
+        {
+            auto obj = winrt::Windows::Data::Json::JsonObject::Parse(
+                winrt::hstring(ReadTextUtf8(m_dataDirectory / L"window-position.json")));
+            const auto x = obj.GetNamedNumber(L"x");
+            const auto y = obj.GetNamedNumber(L"y");
+            if (!(x >= -1000000 && x <= 1000000 && y >= -1000000 && y <= 1000000))
+                return std::nullopt;
+            return POINT{ static_cast<LONG>(x), static_cast<LONG>(y) };
+        }
+        catch (...) { return std::nullopt; }
+    }
+
+    void AppCore::SaveWindowPosition(POINT position) const noexcept
+    {
+        try
+        {
+            using namespace winrt::Windows::Data::Json;
+            JsonObject obj;
+            obj.Insert(L"x", JsonValue::CreateNumberValue(position.x));
+            obj.Insert(L"y", JsonValue::CreateNumberValue(position.y));
+            AtomicWriteTextUtf8(m_dataDirectory / L"window-position.json", obj.Stringify().c_str());
+        }
+        catch (...) {}
+    }
+
     bool AppCore::RecoveryExists() const
     {
         std::error_code ec;
@@ -660,7 +688,7 @@ namespace gas
                 if (fs::is_regular_file(localZip))
                     fs::copy_file(localZip, archive);
                 else
-                    download(L"https://github.com/shmilyfuu/GenshinAccountSwitcher/releases/latest/download/fps-worker.zip", archive);
+                    download(L"https://github.com/shmilyfuu/GenshinAccountSwitcher/releases/download/v1.1.0/fps-worker.zip", archive);
             }
             else
             {
@@ -799,7 +827,9 @@ namespace gas
             }
             for (auto i = replacements.rbegin(); i != replacements.rend(); ++i)
             {
-                if (!fs::exists(i->second, ec)) continue;
+                const auto backupExists = fs::exists(i->second, ec);
+                if (ec) { rollbackFailed = true; continue; }
+                if (!backupExists) continue;
                 fs::remove(i->first, ec);
                 if (ec) { rollbackFailed = true; continue; }
                 fs::rename(i->second, i->first, ec);

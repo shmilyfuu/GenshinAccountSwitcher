@@ -6,6 +6,7 @@
 #include <winrt/Microsoft.UI.Interop.h>
 #include <tlhelp32.h>
 #include <cmath>
+#include <algorithm>
 
 using namespace winrt;
 using namespace Microsoft::UI::Xaml;
@@ -107,15 +108,37 @@ namespace winrt::GenshinAccountSwitcher::implementation
             static_cast<DWORD>(exStyle),
             dpi))
         {
-            SetWindowPos(
-                hwnd,
-                nullptr,
-                0,
-                0,
-                rect.right - rect.left,
-                rect.bottom - rect.top,
-                SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
+            const auto width = rect.right - rect.left;
+            const auto height = rect.bottom - rect.top;
+            auto saved = m_core.LoadWindowPosition();
+            RECT current{};
+            GetWindowRect(hwnd, &current);
+            POINT position = saved.value_or(POINT{ current.left, current.top });
+            RECT requested{ position.x, position.y, position.x + width, position.y + height };
+            MONITORINFO monitor{ sizeof(MONITORINFO) };
+            if (GetMonitorInfoW(MonitorFromRect(&requested, MONITOR_DEFAULTTONEAREST), &monitor))
+            {
+                const auto& work = monitor.rcWork;
+                position.x = std::clamp(position.x, work.left, (std::max)(work.left, work.right - width));
+                position.y = std::clamp(position.y, work.top, (std::max)(work.top, work.bottom - height));
+            }
+            SetWindowPos(hwnd, nullptr, position.x, position.y, width, height,
+                SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
         }
+    }
+
+    void MainWindow::RememberWindowPosition() noexcept
+    {
+        try
+        {
+            auto hwnd = WindowHandle();
+            if (!m_initialized || !hwnd || m_trayHidden || IsIconic(hwnd) || !IsWindowVisible(hwnd))
+                return;
+            RECT rect{};
+            if (GetWindowRect(hwnd, &rect))
+                m_core.SaveWindowPosition(POINT{ rect.left, rect.top });
+        }
+        catch (...) {}
     }
 
     void MainWindow::ApplyWindowIcon()

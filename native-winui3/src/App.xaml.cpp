@@ -26,8 +26,8 @@ namespace
         UINT dpi = GetDpiForWindow(hwnd);
         double scale = static_cast<double>(dpi) / 96.0;
         RECT rect{ 0, 0,
-            static_cast<LONG>(std::lround(320.0 * scale)),
-            static_cast<LONG>(std::lround(640.0 * scale)) };
+            static_cast<LONG>(std::lround(780.0 * scale)),
+            static_cast<LONG>(std::lround(760.0 * scale)) };
         auto exStyle = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
 
         gas::diagnostics::TraceStartup("PrepareWindow.adjust.begin");
@@ -63,10 +63,23 @@ namespace
         if (auto root = window.Content().try_as<FrameworkElement>())
         {
             gas::diagnostics::TraceStartup("Prewarm.measure.begin");
-            root.Measure(Size{ 320.0f, 640.0f });
+            HWND hwnd{};
+            window.as<::IWindowNative>()->get_WindowHandle(&hwnd);
+            RECT client{};
+            float width = 780.0f, height = 760.0f;
+            if (hwnd && GetClientRect(hwnd, &client))
+            {
+                const auto dpi = GetDpiForWindow(hwnd);
+                if (dpi)
+                {
+                    width = static_cast<float>(client.right - client.left) * 96.0f / dpi;
+                    height = static_cast<float>(client.bottom - client.top) * 96.0f / dpi;
+                }
+            }
+            root.Measure(Size{ width, height });
             gas::diagnostics::TraceStartup("Prewarm.measure.complete");
             gas::diagnostics::TraceStartup("Prewarm.arrange.begin");
-            root.Arrange(Rect{ 0.0f, 0.0f, 320.0f, 640.0f });
+            root.Arrange(Rect{ 0.0f, 0.0f, width, height });
             gas::diagnostics::TraceStartup("Prewarm.arrange.complete");
             gas::diagnostics::TraceStartup("Prewarm.update-layout.begin");
             root.UpdateLayout();
