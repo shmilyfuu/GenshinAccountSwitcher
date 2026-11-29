@@ -740,7 +740,7 @@ namespace gas
         }
     }
 
-    OperationResult AppCore::LaunchGame(std::wstring const& path, winrt::handle& process)
+    OperationResult AppCore::LaunchGame(std::wstring const& path, winrt::handle& process, bool shellLaunch)
     {
         try
         {
@@ -751,7 +751,46 @@ namespace gas
             fs::path exe = fs::absolute(path);
             auto working = exe.parent_path().wstring();
             std::wstring command = L"\"" + exe.wstring() + L"\"";
-            Log(L"LaunchGame", L"Request | path=" + exe.wstring() + L" | cwd=" + working);
+            Log(L"LaunchGame", L"Request | path=" + exe.wstring() + L" | cwd=" + working +
+                (shellLaunch ? L" | mode=ShellStart" : L" | mode=Direct"));
+
+            if (shellLaunch)
+            {
+                // CMD expands percent-delimited variables, even inside quoted paths.
+                if (exe.wstring().find(L'%') != std::wstring::npos)
+                    return OperationResult::Fail(L"游戏路径含有百分号，无法通过命令行安全启动。请重新指定游戏路径。");
+
+                wchar_t systemDir[MAX_PATH + 1]{};
+                const auto length = GetSystemDirectoryW(systemDir, static_cast<UINT>(std::size(systemDir)));
+                if (!length || length >= std::size(systemDir))
+                    throw Win32Error("GetSystemDirectoryW");
+
+                const auto cmd = (fs::path(systemDir) / L"cmd.exe").wstring();
+                const auto arguments = L"/d /v:off /c start \"\" /d \"" + working + L"\" \"" + exe.wstring() + L"\"";
+                Log(L"LaunchGame", L"ShellRequest | path=" + cmd + L" | arg=" + arguments);
+
+                SHELLEXECUTEINFOW info{};
+                info.cbSize = sizeof(info);
+                info.fMask = SEE_MASK_NOCLOSEPROCESS | SEE_MASK_NOASYNC;
+                info.lpFile = cmd.c_str();
+                info.lpParameters = arguments.c_str();
+                info.lpDirectory = working.c_str();
+                info.nShow = SW_HIDE;
+                if (!ShellExecuteExW(&info))
+                {
+                    const auto error = GetLastError();
+                    Log(L"LaunchGame", L"ShellFailed | error=" + std::to_wstring(error));
+                    return OperationResult::Fail(L"游戏启动请求失败（Windows 错误 " + std::to_wstring(error) + L"）。");
+                }
+                if (!info.hProcess)
+                {
+                    Log(L"LaunchGame", L"ShellFailed | missing process handle");
+                    return OperationResult::Fail(L"Windows 未返回启动命令进程句柄。");
+                }
+                process.attach(info.hProcess);
+                Log(L"LaunchGame", L"ShellCreated | pid=" + std::to_wstring(GetProcessId(process.get())));
+                return OperationResult::Ok(L"游戏启动请求已发出。");
+            }
 
             STARTUPINFOW startup{};
             startup.cb = sizeof(startup);
@@ -803,9 +842,70 @@ namespace gas
         }
     }
 
-    OperationResult AppCore::VerifyGameLaunch(HANDLE process) const
+    OperationResult AppCore::VerifyGameLaunch(HANDLE process, bool shellLaunch) const
     {
-        if (!process) return OperationResult::Fail(L"原神进程句柄无效。");
+        if (!process) return OperationResult::Fail(L"启动进程句柄无效。");
+        if (shellLaunch)
+        {
+            DWORD currentSession{};
+            if (!ProcessIdToSessionId(GetCurrentProcessId(), &currentSession))
+                return OperationResult::Fail(L"无法识别当前 Windows 会话。");
+
+            const auto findGame = [currentSession]() -> DWORD
+            {
+                winrt::handle snapshot;
+                auto raw = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+                if (raw == INVALID_HANDLE_VALUE) return 0;
+                snapshot.attach(raw);
+                PROCESSENTRY32W entry{};
+                entry.dwSize = sizeof(entry);
+                if (!Process32FirstW(snapshot.get(), &entry)) return 0;
+                do
+                {
+                    if (_wcsicmp(entry.szExeFile, L"YuanShen.exe") != 0) continue;
+                    DWORD session{};
+                    if (ProcessIdToSessionId(entry.th32ProcessID, &session) && session == currentSession)
+                        return entry.th32ProcessID;
+                } while (Process32NextW(snapshot.get(), &entry));
+                return 0;
+            };
+
+            const auto deadline = GetTickCount64() + 15000;
+            DWORD lastPid = 0;
+            ULONGLONG observedSince = 0;
+            bool shellExited = false;
+            DWORD shellCode = 0;
+            do
+            {
+                if (!shellExited && WaitForSingleObject(process, 0) == WAIT_OBJECT_0)
+                {
+                    shellExited = true;
+                    if (GetExitCodeProcess(process, &shellCode))
+                        Log(L"LaunchGame", L"ShellExit | exitCode=" + std::to_wstring(shellCode));
+                    else
+                        Log(L"LaunchGame", L"ShellExit | exitCode=unknown");
+                }
+
+                const auto gamePid = findGame();
+                if (gamePid != lastPid)
+                {
+                    lastPid = gamePid;
+                    observedSince = GetTickCount64();
+                    if (gamePid)
+                        Log(L"LaunchGame", L"GameDetected | pid=" + std::to_wstring(gamePid));
+                }
+                if (gamePid && GetTickCount64() - observedSince >= 1000)
+                {
+                    Log(L"LaunchGame", L"Running | pid=" + std::to_wstring(gamePid));
+                    return OperationResult::Ok(L"原神进程正在运行。");
+                }
+                if (shellExited && shellCode != 0 && !gamePid)
+                    return OperationResult::Fail(L"游戏启动命令执行失败（退出码 " + std::to_wstring(shellCode) + L"）。");
+                Sleep(100);
+            } while (GetTickCount64() < deadline);
+            Log(L"LaunchGame", L"GameNotDetected | timeout=15000");
+            return OperationResult::Fail(L"游戏启动请求已发出，但 15 秒内未确认原神进程持续运行。请查看日志。");
+        }
         const auto pid = GetProcessId(process);
         const auto wait = WaitForSingleObject(process, 2000);
         if (wait == WAIT_TIMEOUT)

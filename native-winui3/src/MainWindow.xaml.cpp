@@ -672,6 +672,7 @@ namespace winrt::GenshinAccountSwitcher::implementation
                 co_return false;
             }
             auto companion = m_core.GetCompanionSettings();
+            bool shellLaunch = false;
             if (companion.enabled)
             {
                 SetStatus(L"正在启动第三方程序…");
@@ -679,6 +680,7 @@ namespace winrt::GenshinAccountSwitcher::implementation
                 co_await winrt::resume_background();
                 auto result = gas::AppCore::StartCompanion(companion);
                 co_await ui;
+                shellLaunch = result.success;
                 if (!result.success)
                 {
                     if (m_trayHidden) RestoreFromTray();
@@ -695,13 +697,13 @@ namespace winrt::GenshinAccountSwitcher::implementation
             m_launchPendingDeadline = GetTickCount64() + 20000;
             UpdateButtonStates();
             winrt::handle gameProcess;
-            auto launch = m_core.LaunchGame(gamePath, gameProcess);
+            auto launch = m_core.LaunchGame(gamePath, gameProcess, shellLaunch);
             if (launch.success)
             {
-                SetStatus(L"已创建游戏进程，正在确认运行状态…");
+                SetStatus(L"已发出游戏启动请求，正在确认运行状态…");
                 winrt::apartment_context ui;
                 co_await winrt::resume_background();
-                auto verified = m_core.VerifyGameLaunch(gameProcess.get());
+                auto verified = m_core.VerifyGameLaunch(gameProcess.get(), shellLaunch);
                 co_await ui;
                 if (verified.success)
                 {

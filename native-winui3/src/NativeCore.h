@@ -111,8 +111,8 @@ namespace gas
 
         std::wstring ResolveGameExecutable();
         OperationResult SetManualGameExecutable(std::wstring const& path);
-        OperationResult LaunchGame(std::wstring const& path, winrt::handle& process);
-        OperationResult VerifyGameLaunch(HANDLE process) const;
+        OperationResult LaunchGame(std::wstring const& path, winrt::handle& process, bool shellLaunch);
+        OperationResult VerifyGameLaunch(HANDLE process, bool shellLaunch) const;
         CompanionSettings GetCompanionSettings() const;
         OperationResult SetCompanionSettings(CompanionSettings const& companion);
         static OperationResult StartCompanion(CompanionSettings const& companion);
