@@ -740,32 +740,95 @@ namespace gas
         }
     }
 
-    OperationResult AppCore::LaunchGame()
+    OperationResult AppCore::LaunchGame(std::wstring const& path, winrt::handle& process)
     {
         try
         {
             if (IsGameRunning()) return OperationResult::Fail(L"原神已经运行。");
-            auto path = ResolveGameExecutable();
-            if (path.empty()) return OperationResult::Fail(L"没有找到 YuanShen.exe，请先手动指定游戏路径。");
-            fs::path exe(path);
+            if (!IsValidGameExecutable(path))
+                return OperationResult::Fail(L"原神路径无效，请重新指定 YuanShen.exe。");
+
+            fs::path exe = fs::absolute(path);
+            auto working = exe.parent_path().wstring();
+            std::wstring command = L"\"" + exe.wstring() + L"\"";
+            Log(L"LaunchGame", L"Request | path=" + exe.wstring() + L" | cwd=" + working);
+
+            STARTUPINFOW startup{};
+            startup.cb = sizeof(startup);
+            PROCESS_INFORMATION pi{};
+            if (CreateProcessW(exe.c_str(), command.data(), nullptr, nullptr, FALSE,
+                0, nullptr, working.c_str(), &startup, &pi))
+            {
+                process.attach(pi.hProcess);
+                CloseHandle(pi.hThread);
+                Log(L"LaunchGame", L"Created | method=CreateProcessW | pid=" + std::to_wstring(pi.dwProcessId));
+                return OperationResult::Ok(L"游戏进程已创建。");
+            }
+
+            const auto error = GetLastError();
+            if (error != ERROR_ELEVATION_REQUIRED)
+            {
+                Log(L"LaunchGame", L"Failed | method=CreateProcessW | error=" + std::to_wstring(error));
+                return OperationResult::Fail(L"创建原神进程失败（Windows 错误 " + std::to_wstring(error) + L"）。\n" + exe.wstring());
+            }
+
+            // A game executable that requests elevation uses the normal Windows UAC flow.
+            Log(L"LaunchGame", L"ElevationRequired");
             SHELLEXECUTEINFOW info{};
             info.cbSize = sizeof(info);
-            info.fMask = SEE_MASK_NOCLOSEPROCESS;
-            info.lpVerb = L"open";
+            info.fMask = SEE_MASK_NOCLOSEPROCESS | SEE_MASK_NOASYNC;
+            info.lpVerb = L"runas";
             info.lpFile = exe.c_str();
-            auto working = exe.parent_path().wstring();
             info.lpDirectory = working.c_str();
             info.nShow = SW_SHOWNORMAL;
-            if (!ShellExecuteExW(&info)) throw Win32Error("ShellExecuteExW");
-            if (info.hProcess) CloseHandle(info.hProcess);
-            Log(L"LaunchGame", L"Success");
-            return OperationResult::Ok(L"原神已启动。");
+            if (!ShellExecuteExW(&info))
+            {
+                const auto shellError = GetLastError();
+                Log(L"LaunchGame", L"Failed | method=ShellExecuteExW | error=" + std::to_wstring(shellError));
+                return OperationResult::Fail(L"启动原神失败（Windows 错误 " + std::to_wstring(shellError) + L"）。");
+            }
+            if (!info.hProcess)
+            {
+                Log(L"LaunchGame", L"Failed | method=ShellExecuteExW | missing process handle");
+                return OperationResult::Fail(L"Windows 未返回原神进程句柄，无法确认游戏已启动。");
+            }
+            process.attach(info.hProcess);
+            Log(L"LaunchGame", L"Created | method=ShellExecuteExW | pid=" + std::to_wstring(GetProcessId(process.get())));
+            return OperationResult::Ok(L"游戏进程已创建。");
         }
         catch (...)
         {
-            Log(L"LaunchGame", L"Failed");
-            return OperationResult::Fail(L"启动原神失败。");
+            Log(L"LaunchGame", L"Failed | exception");
+            return OperationResult::Fail(L"启动原神时发生异常。");
         }
+    }
+
+    OperationResult AppCore::VerifyGameLaunch(HANDLE process) const
+    {
+        if (!process) return OperationResult::Fail(L"原神进程句柄无效。");
+        const auto pid = GetProcessId(process);
+        const auto wait = WaitForSingleObject(process, 2000);
+        if (wait == WAIT_TIMEOUT)
+        {
+            Log(L"LaunchGame", L"Running | pid=" + std::to_wstring(pid));
+            return OperationResult::Ok(L"原神进程正在运行。");
+        }
+        if (wait == WAIT_OBJECT_0)
+        {
+            DWORD code = 0;
+            const bool hasCode = GetExitCodeProcess(process, &code) != FALSE;
+            const auto detail = hasCode ? std::to_wstring(code) : std::wstring(L"unknown");
+            Log(L"LaunchGame", L"EarlyExit | pid=" + std::to_wstring(pid) + L" | exitCode=" + detail);
+            if (IsGameRunning())
+            {
+                Log(L"LaunchGame", L"GameProcessDetectedAfterExit");
+                return OperationResult::Ok(L"已检测到原神进程。");
+            }
+            return OperationResult::Fail(L"原神进程启动后立即退出（退出码 " + detail + L"）。请查看日志。");
+        }
+        const auto error = GetLastError();
+        Log(L"LaunchGame", L"VerificationFailed | pid=" + std::to_wstring(pid) + L" | error=" + std::to_wstring(error));
+        return OperationResult::Fail(L"无法确认原神进程状态（Windows 错误 " + std::to_wstring(error) + L"）。");
     }
 
     void AppCore::ValidateAccountIndex(int index) const

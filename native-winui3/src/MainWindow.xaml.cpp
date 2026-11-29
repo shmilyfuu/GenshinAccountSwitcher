@@ -664,7 +664,8 @@ namespace winrt::GenshinAccountSwitcher::implementation
         std::wstring failure;
         try
         {
-            if (m_core.ResolveGameExecutable().empty())
+            const auto gamePath = m_core.ResolveGameExecutable();
+            if (gamePath.empty())
             {
                 if (m_trayHidden) RestoreFromTray();
                 co_await ShowMessageAsync(L"启动失败", L"没有找到 YuanShen.exe，请先手动指定游戏路径。");
@@ -693,13 +694,24 @@ namespace winrt::GenshinAccountSwitcher::implementation
             m_launchPending = true;
             m_launchPendingDeadline = GetTickCount64() + 20000;
             UpdateButtonStates();
-            auto launch = m_core.LaunchGame();
+            winrt::handle gameProcess;
+            auto launch = m_core.LaunchGame(gamePath, gameProcess);
             if (launch.success)
             {
-                SetStatus(L"已发出游戏启动请求，正在等待游戏进程…");
-                co_return true;
+                SetStatus(L"已创建游戏进程，正在确认运行状态…");
+                winrt::apartment_context ui;
+                co_await winrt::resume_background();
+                auto verified = m_core.VerifyGameLaunch(gameProcess.get());
+                co_await ui;
+                if (verified.success)
+                {
+                    SetStatus(L"已启动原神。");
+                    co_return true;
+                }
+                failure = verified.message;
             }
-            failure = launch.message;
+            else
+                failure = launch.message;
         }
         catch (...)
         {
