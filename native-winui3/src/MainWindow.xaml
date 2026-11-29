@@ -52,7 +52,6 @@
                             <MenuFlyoutItem x:Name="RenameMenuItem" Text="重命名所选账号" Click="OnRenameClick" />
                             <MenuFlyoutItem x:Name="DeleteMenuItem" Text="删除所选账号" Click="OnDeleteClick" />
                             <MenuFlyoutSeparator />
-                            <MenuFlyoutItem x:Name="CompanionSettingsMenuItem" Text="第三方程序联动" Click="OnCompanionSettingsClick" />
                             <MenuFlyoutItem x:Name="RestoreMenuItem" Text="恢复上一次切换前状态" Click="OnRestoreClick" />
                             <MenuFlyoutSeparator />
                             <MenuFlyoutItem Text="打开数据目录" Click="OnOpenDataDirectoryClick" />
@@ -154,6 +153,7 @@
                     <TextBlock Text="帧率解锁" Style="{StaticResource BodyStrongTextBlockStyle}"/>
                     <Border Background="{ThemeResource ControlFillColorDefaultBrush}" BorderBrush="{ThemeResource ControlStrokeColorDefaultBrush}"
                             BorderThickness="1" CornerRadius="{ThemeResource ControlCornerRadius}" Padding="12">
+                <StackPanel Spacing="8">
                 <Grid x:Name="FpsControlsPanel" Visibility="Collapsed">
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto" />
@@ -235,6 +235,17 @@
                                    Opacity="0.62" />
                     </Grid>
                 </Grid>
+                    <Border Height="1" Background="{ThemeResource ControlStrokeColorDefaultBrush}" Opacity="0.65"/>
+                    <Grid ColumnSpacing="8">
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                        <StackPanel Spacing="2">
+                            <TextBlock Style="{StaticResource CaptionTextBlockStyle}"><Run Text="来源："/><Hyperlink NavigateUri="https://github.com/34736384/genshin-fps-unlock">genshin-fps-unlock</Hyperlink></TextBlock>
+                            <TextBlock Text="基于上游源码构建，适配本管理器的后台运行模式。" TextWrapping="Wrap" Style="{StaticResource CaptionTextBlockStyle}" Opacity="0.72"/>
+                            <TextBlock x:Name="FpsComponentText" Text="正在检测组件…" TextWrapping="Wrap" Style="{StaticResource CaptionTextBlockStyle}" Opacity="0.72"/>
+                        </StackPanel>
+                        <Button x:Name="FpsDownloadButton" Grid.Column="1" Content="下载" Tag="FPS" Click="OnComponentDownloadClick" VerticalAlignment="Center"/>
+                    </Grid>
+                </StackPanel>
                     </Border>
                     <TextBlock Text="ReShade" Style="{StaticResource BodyStrongTextBlockStyle}"/>
                     <Border Background="{ThemeResource ControlFillColorDefaultBrush}" BorderBrush="{ThemeResource ControlStrokeColorDefaultBrush}"
@@ -267,8 +278,21 @@
                                     </MenuFlyout>
                                 </Button.Flyout>
                             </Button>
+                            <Border Height="1" Background="{ThemeResource ControlStrokeColorDefaultBrush}" Opacity="0.65"/>
+                            <Grid ColumnSpacing="8">
+                                <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                <StackPanel Spacing="2">
+                                    <TextBlock Style="{StaticResource CaptionTextBlockStyle}"><Run Text="来源："/><Hyperlink NavigateUri="https://github.com/DuolaD/HoYoShade">OpenHoYoShade</Hyperlink></TextBlock>
+                                    <TextBlock Text="基于 OpenHoYoShade 框架集成，独立管理 ReShade 资源。" TextWrapping="Wrap" Style="{StaticResource CaptionTextBlockStyle}" Opacity="0.72"/>
+                                </StackPanel>
+                                <Button x:Name="ReShadeDownloadButton" Grid.Column="1" Content="下载" Tag="ReShade" Click="OnComponentDownloadClick" VerticalAlignment="Center"/>
+                            </Grid>
                         </StackPanel>
                     </Border>
+                    <StackPanel x:Name="ComponentProgress" Spacing="4" Visibility="Collapsed">
+                        <ProgressBar IsIndeterminate="True"/>
+                        <TextBlock x:Name="ComponentProgressText" Style="{StaticResource CaptionTextBlockStyle}" TextWrapping="Wrap"/>
+                    </StackPanel>
                 </StackPanel>
             </ScrollViewer>
             <Button x:Name="SwitchButton" Grid.Row="2" Content="切换账号" Margin="0,12,0,0"

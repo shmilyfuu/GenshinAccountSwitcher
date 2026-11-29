@@ -58,6 +58,7 @@ namespace winrt::GenshinAccountSwitcher::implementation
         gas::diagnostics::TraceStartup("Fps.handlers-register.complete");
 
         m_fpsControlsReady = true;
+        UpdateButtonStates();
         if (m_fpsEnabled)
         {
             gas::diagnostics::TraceStartup("Fps.worker-launch.begin");
@@ -107,8 +108,8 @@ namespace winrt::GenshinAccountSwitcher::implementation
         FpsToggleStateText().Text(m_fpsEnabled ? L"已启用" : L"已关闭");
         FpsNumber().Value(static_cast<double>(m_fpsTarget));
         FpsSlider().Value(static_cast<double>(m_fpsTarget));
-        FpsNumber().IsEnabled(m_fpsEnabled);
-        FpsSlider().IsEnabled(m_fpsEnabled);
+        FpsNumber().IsEnabled(m_fpsEnabled && m_fpsComponentInstalled && !m_operationBusy);
+        FpsSlider().IsEnabled(m_fpsEnabled && m_fpsComponentInstalled && !m_operationBusy);
         m_syncingFpsControls = false;
     }
 
@@ -164,7 +165,7 @@ namespace winrt::GenshinAccountSwitcher::implementation
         }
 
         auto executable = m_core.BaseDirectory() / L"fps-worker" / L"GenshinFpsWorker.exe";
-        if (!std::filesystem::exists(executable))
+        if (!m_core.FpsMissingFiles().empty())
         {
             m_fpsWorkerLaunchFailed = true;
             return;
@@ -203,6 +204,11 @@ namespace winrt::GenshinAccountSwitcher::implementation
             return;
         }
 
+        if (!m_core.FpsMissingFiles().empty())
+        {
+            SetFpsStatus(L"帧率组件文件不完整，请下载修复");
+            return;
+        }
         if (!m_fpsEnabled)
         {
             SetFpsStatus(m_fpsWorkerProcess && m_core.IsGameRunning()

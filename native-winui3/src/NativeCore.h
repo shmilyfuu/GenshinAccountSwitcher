@@ -6,6 +6,7 @@
 #include <vector>
 #include <optional>
 #include <filesystem>
+#include <functional>
 
 namespace gas
 {
@@ -46,7 +47,6 @@ namespace gas
     struct AppSettings
     {
         std::wstring manualGamePath;
-        CompanionSettings companion;
         bool localReShadeEnabled{ false };
     };
 
@@ -114,16 +114,15 @@ namespace gas
         OperationResult SetManualGameExecutable(std::wstring const& path);
         OperationResult LaunchGame(std::wstring const& path, winrt::handle& process, bool shellLaunch);
         OperationResult VerifyGameLaunch(HANDLE process, bool shellLaunch) const;
-        CompanionSettings GetCompanionSettings() const;
         std::filesystem::path LocalReShadeDirectory() const;
         bool LocalReShadeInstalled() const;
+        std::wstring FpsMissingFiles() const;
+        OperationResult InstallComponent(bool fps, std::function<void(std::wstring const&)> const& progress) const;
         std::wstring LocalReShadeMissingFiles() const;
         bool LocalReShadeEnabled() const;
         std::wstring LocalReShadeVersion() const;
         OperationResult SetLocalReShadeEnabled(bool enabled);
         CompanionSettings GetLocalReShadeSettings() const;
-        static bool IsReShadeCompanion(CompanionSettings const& companion);
-        OperationResult SetCompanionSettings(CompanionSettings const& companion);
         OperationResult StartCompanion(CompanionSettings const& companion, winrt::handle& process) const;
         void StopCompanion(winrt::handle& process) const noexcept;
 

@@ -70,6 +70,16 @@ jobs:
           Copy-Item $dll .\native-winui3\src\dist\fps-worker\UnlockerStub.dll
           Copy-Item .\fps-upstream\LICENSE .\native-winui3\src\dist\fps-worker\LICENSE-FPS-UNLOCKER.txt
 
+      - name: Prepare FPS recovery package
+        shell: pwsh
+        run: |
+          $dist = '.\native-winui3\src\dist'
+          $components = Join-Path $dist 'components'
+          New-Item -ItemType Directory -Path $components -Force | Out-Null
+          $zip = Join-Path $components 'fps-worker.zip'
+          Compress-Archive -Path "$dist\fps-worker\*" -DestinationPath $zip -Force
+          (Get-FileHash $zip -Algorithm SHA256).Hash.ToLowerInvariant() | Set-Content -NoNewline -Encoding ascii "$zip.sha256"
+
       - name: Include diagnostic collector
         shell: pwsh
         run: |
@@ -115,6 +125,8 @@ jobs:
             "$dist\fps-worker\GenshinFpsWorker.exe",
             "$dist\fps-worker\UnlockerStub.dll",
             "$dist\fps-worker\LICENSE-FPS-UNLOCKER.txt",
+            "$dist\components\fps-worker.zip",
+            "$dist\components\fps-worker.zip.sha256",
             "$dist\collect-diagnostics.cmd",
             "$dist\collect-diagnostics.ps1"
           )) {
@@ -143,5 +155,16 @@ jobs:
         with:
           name: GenshinAccountSwitcher-FPSIntegration-x64
           path: .\GenshinAccountSwitcher-FPSIntegration-x64.zip
+          retention-days: 14
+          if-no-files-found: error
+
+
+      - name: Upload FPS component package
+        uses: actions/upload-artifact@v4
+        with:
+          name: GenshinAccountSwitcher-FPS-Component-x64
+          path: |
+            .\native-winui3\src\dist\components\fps-worker.zip
+            .\native-winui3\src\dist\components\fps-worker.zip.sha256
           retention-days: 14
           if-no-files-found: error

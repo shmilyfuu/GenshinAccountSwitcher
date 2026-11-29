@@ -446,7 +446,14 @@ namespace winrt::GenshinAccountSwitcher::implementation
         GamePathBrowseButton().IsEnabled(allowed);
         ReShadeToggle().IsEnabled(allowed && (m_localReShadeInstalled || ReShadeToggle().IsOn()));
         ReShadeManageButton().IsEnabled(m_initialized);
-        CompanionSettingsMenuItem().IsEnabled(m_initialized && !m_operationBusy && !m_launchPending);
+        FpsDownloadButton().IsEnabled(allowed);
+        ReShadeDownloadButton().IsEnabled(allowed);
+        if (m_fpsControlsReady)
+        {
+            FpsToggle().IsEnabled(!m_operationBusy && (m_fpsComponentInstalled || m_fpsEnabled));
+            FpsNumber().IsEnabled(!m_operationBusy && m_fpsEnabled && m_fpsComponentInstalled);
+            FpsSlider().IsEnabled(!m_operationBusy && m_fpsEnabled && m_fpsComponentInstalled);
+        }
         UpdateMenuItem().IsEnabled(selected && allowed);
         RenameMenuItem().IsEnabled(selected && !m_operationBusy && !m_settlementRunning);
         DeleteMenuItem().IsEnabled(selected && !m_operationBusy && !m_settlementRunning);
@@ -667,7 +674,7 @@ namespace winrt::GenshinAccountSwitcher::implementation
     {
         auto lifetime = get_strong();
         std::wstring failure;
-        std::vector<winrt::handle> companionProcesses;
+        winrt::handle companionProcess;
         try
         {
             const auto gamePath = m_core.ResolveGameExecutable();
@@ -678,11 +685,8 @@ namespace winrt::GenshinAccountSwitcher::implementation
                 co_return false;
             }
             EnsureFpsWorkerRunning();
-            auto external = m_core.GetCompanionSettings();
             auto local = m_core.GetLocalReShadeSettings();
-            std::vector<gas::CompanionSettings> companions;
-            if (external.enabled && !(local.enabled && gas::AppCore::IsReShadeCompanion(external)))
-                companions.push_back(std::move(external));
+            bool shellLaunch = false;
             if (local.enabled)
             {
                 if (!m_core.LocalReShadeInstalled())
@@ -692,25 +696,19 @@ namespace winrt::GenshinAccountSwitcher::implementation
                         L"\n\n缺少文件：\n" + m_core.LocalReShadeMissingFiles());
                     co_return false;
                 }
-                companions.push_back(std::move(local));
-            }
-            bool shellLaunch = false;
-            for (auto const& companion : companions)
-            {
-                SetStatus(L"正在启动第三方程序…");
-                companionProcesses.emplace_back();
+                SetStatus(L"正在启动 ReShade…");
                 winrt::apartment_context ui;
                 co_await winrt::resume_background();
-                auto result = m_core.StartCompanion(companion, companionProcesses.back());
+                auto result = m_core.StartCompanion(local, companionProcess);
                 co_await ui;
-                shellLaunch = shellLaunch || result.success;
+                shellLaunch = result.success;
                 if (!result.success)
                 {
                     if (m_trayHidden) RestoreFromTray();
-                    if (!(co_await ConfirmAsync(L"第三方程序启动失败",
+                    if (!(co_await ConfirmAsync(L"ReShade 启动失败",
                         result.message + L"\n\n是否继续启动原神？", L"继续启动")))
                     {
-                        for (auto& process : companionProcesses) m_core.StopCompanion(process);
+                        m_core.StopCompanion(companionProcess);
                         SetStatus(L"已取消游戏启动。");
                         co_return false;
                     }
@@ -742,7 +740,7 @@ namespace winrt::GenshinAccountSwitcher::implementation
         {
             failure = L"启动原神时发生异常。";
         }
-        for (auto& process : companionProcesses) m_core.StopCompanion(process);
+        m_core.StopCompanion(companionProcess);
         m_launchPending = false;
         if (m_trayHidden) RestoreFromTray();
         UpdateButtonStates();
@@ -1055,8 +1053,13 @@ namespace winrt::GenshinAccountSwitcher::implementation
             GamePathText().Text(H(path.empty() ? std::wstring{} : std::filesystem::path(path).parent_path().wstring()));
             GamePathStatus().Text(path.empty() ? L"尚未识别游戏" : L"已识别 YuanShen.exe");
 
+            const auto fpsMissing = m_core.FpsMissingFiles();
+            m_fpsComponentInstalled = fpsMissing.empty();
+            FpsComponentText().Text(H(m_fpsComponentInstalled ? L"组件已安装" : L"缺少文件：\n" + fpsMissing));
+            FpsDownloadButton().Content(box_value(m_fpsComponentInstalled ? L"重新下载" : L"下载 / 修复"));
             const auto missing = m_core.LocalReShadeMissingFiles();
             m_localReShadeInstalled = missing.empty();
+            ReShadeDownloadButton().Content(box_value(m_localReShadeInstalled ? L"重新下载" : L"下载 / 修复"));
             ReShadeToggle().IsOn(m_core.LocalReShadeEnabled());
             auto version = m_localReShadeInstalled ? m_core.LocalReShadeVersion() : std::wstring{};
             if (!m_localReShadeInstalled)
@@ -1104,84 +1107,54 @@ namespace winrt::GenshinAccountSwitcher::implementation
         }
     }
 
-    void MainWindow::OnCompanionSettingsClick(IInspectable const&, RoutedEventArgs const&)
+    void MainWindow::OnComponentDownloadClick(IInspectable const& sender, RoutedEventArgs const&)
     {
-        EditCompanionSettingsAsync();
+        auto key = unbox_value<hstring>(sender.as<Button>().Tag());
+        InstallComponentAsync(key == L"FPS");
     }
 
-    fire_and_forget MainWindow::EditCompanionSettingsAsync()
+    fire_and_forget MainWindow::InstallComponentAsync(bool fps)
     {
         auto lifetime = get_strong();
-        if (!m_initialized || m_operationBusy || m_launchPending) co_return;
-        auto current = m_core.GetCompanionSettings();
-        StackPanel panel;
-        panel.Spacing(10);
-
-        ToggleSwitch enabled;
-        enabled.Header(box_value(L"启动游戏时联动第三方程序"));
-        enabled.IsOn(current.enabled);
-        panel.Children().Append(enabled);
-
-        TextBox path;
-        path.Header(box_value(L"程序路径"));
-        path.Text(H(current.executable));
-        path.PlaceholderText(L"选择第三方程序 EXE");
-        panel.Children().Append(path);
-
-        Button browse;
-        browse.Content(box_value(L"浏览…"));
-        browse.Click([this, path](auto const&, auto const&)
+        if (!m_initialized || IsInteractionBlocked()) co_return;
+        if (fps && m_fpsWorkerProcess && WaitForSingleObject(m_fpsWorkerProcess, 0) == WAIT_TIMEOUT)
         {
-            wchar_t fileBuffer[32768]{};
-            static wchar_t filter[] = L"可执行文件 (*.exe)\0*.exe\0\0";
-            OPENFILENAMEW picker{};
-            picker.lStructSize = sizeof(picker);
-            picker.hwndOwner = WindowHandle();
-            picker.lpstrFilter = filter;
-            picker.lpstrFile = fileBuffer;
-            picker.nMaxFile = static_cast<DWORD>(std::size(fileBuffer));
-            picker.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_EXPLORER | OFN_NOCHANGEDIR;
-            if (GetOpenFileNameW(&picker)) path.Text(fileBuffer);
+            co_await ShowMessageAsync(L"帧率组件正在运行", L"请关闭帧率解锁，完全退出并重新打开管理器，再安装组件。");
+            co_return;
+        }
+        m_operationBusy = true;
+        UpdateButtonStates();
+        struct BusyGuard
+        {
+            MainWindow* owner;
+            ~BusyGuard()
+            {
+                owner->m_operationBusy = false;
+                owner->ComponentProgress().Visibility(Visibility::Collapsed);
+                owner->RefreshLaunchSettingsUi();
+            }
+        } busy{ this };
+        auto name = std::wstring(fps ? L"帧率组件" : L"OpenHoYoShade");
+        if (!(co_await ConfirmAsync(L"安装组件", L"下载并安装 " + name + L"？", L"安装"))) co_return;
+        ComponentProgress().Visibility(Visibility::Visible);
+        ComponentProgressText().Text(L"正在准备组件…");
+        auto queue = DispatcherQueue();
+        auto weak = get_weak();
+        winrt::apartment_context ui;
+        co_await winrt::resume_background();
+        auto result = m_core.InstallComponent(fps, [queue, weak](std::wstring const& status)
+        {
+            queue.TryEnqueue([weak, status]()
+            {
+                if (auto self = weak.get())
+                    self->ComponentProgressText().Text(H(status));
+            });
         });
-        panel.Children().Append(browse);
-
-        TextBox arguments;
-        arguments.Header(box_value(L"启动参数"));
-        arguments.Text(H(current.arguments));
-        panel.Children().Append(arguments);
-
-        TextBlock working;
-        working.Text(L"工作目录：自动使用程序所在目录");
-        working.TextWrapping(TextWrapping::Wrap);
-        panel.Children().Append(working);
-
-        TextBox marker;
-        marker.Header(box_value(L"就绪标记（选填）"));
-        marker.Text(H(current.readyMarker));
-        marker.PlaceholderText(L"HoYoShade 自动识别；其他程序可留空");
-        marker.MaxLength(256);
-        panel.Children().Append(marker);
-
-        ContentDialog dialog;
-        dialog.XamlRoot(RootGrid().XamlRoot());
-        dialog.Title(box_value(L"第三方程序联动"));
-        ScrollViewer scroll;
-        scroll.VerticalScrollBarVisibility(ScrollBarVisibility::Auto);
-        scroll.Content(panel);
-        dialog.Content(scroll);
-        dialog.PrimaryButtonText(L"保存");
-        dialog.CloseButtonText(L"取消");
-        dialog.DefaultButton(ContentDialogButton::Primary);
-        if (co_await dialog.ShowAsync() != ContentDialogResult::Primary) co_return;
-
-        gas::CompanionSettings settings;
-        settings.enabled = enabled.IsOn();
-        settings.executable = Trim(std::wstring(path.Text().c_str()));
-        settings.arguments = arguments.Text().c_str();
-        settings.readyMarker = Trim(std::wstring(marker.Text().c_str()));
-        auto result = m_core.SetCompanionSettings(settings);
-        if (result.success) SetStatus(result.message);
-        else co_await ShowMessageAsync(L"保存失败", result.message);
+        co_await ui;
+        ComponentProgress().Visibility(Visibility::Collapsed);
+        SetStatus(result.message);
+        if (!result.success) co_await ShowMessageAsync(L"组件安装失败", result.message);
+        else if (fps && m_fpsEnabled) EnsureFpsWorkerRunning();
     }
 
     void MainWindow::OnOpenDataDirectoryClick(IInspectable const&, RoutedEventArgs const&)
