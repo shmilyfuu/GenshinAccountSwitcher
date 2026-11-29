@@ -60,6 +60,11 @@ OpenHoYoShade/
 
 更新软件时保留原有 `data` 和 `OpenHoYoShade` 目录。登录凭据仅可由创建数据的同一 Windows 用户解密。
 
+## 历史版本
+
+- [FPS 解锁集成前的账号管理器](https://github.com/shmilyfuu/GenshinAccountSwitcher/tree/a30d7e9753d54c07a8c4ce9aa872ea15e4e7d608)
+- [第三方程序联动集成前的账号管理器](https://github.com/shmilyfuu/GenshinAccountSwitcher/tree/66328dea9abee7fc46c0bdb3c0eaecf7d089545a)
+
 ## 构建
 
 主程序：`native-winui3/src/`，C++20、Windows App SDK 1.7、C++/WinRT、Windows SDK、Visual Studio 2022。
