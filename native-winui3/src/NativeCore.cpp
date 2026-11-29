@@ -10,6 +10,7 @@
 #include <cwctype>
 #include <cstdint>
 #include <cstdio>
+#include <winver.h>
 #include <atomic>
 #include <memory>
 #include <thread>
@@ -18,6 +19,7 @@
 #pragma comment(lib, "Advapi32.lib")
 #pragma comment(lib, "Shell32.lib")
 #pragma comment(lib, "Ole32.lib")
+#pragma comment(lib, "Version.lib")
 
 namespace fs = std::filesystem;
 
@@ -581,19 +583,89 @@ namespace gas
         }
     }
 
+    bool AppCore::IsReShadeCompanion(CompanionSettings const& companion)
+    {
+        if (companion.executable.empty()) return false;
+        const fs::path exe(companion.executable);
+        const auto folder = exe.parent_path().filename().wstring();
+        return _wcsicmp(exe.filename().c_str(), L"inject.exe") == 0 &&
+            (_wcsicmp(folder.c_str(), L"HoYoShade") == 0 || _wcsicmp(folder.c_str(), L"OpenHoYoShade") == 0);
+    }
+
     CompanionSettings AppCore::GetCompanionSettings() const
     {
         auto settings = LoadSettings().companion;
-        if (settings.readyMarker.empty() && !settings.executable.empty())
-        {
-            const fs::path exe(settings.executable);
-            const auto folder = exe.parent_path().filename().wstring();
-            if (_wcsicmp(exe.filename().c_str(), L"inject.exe") == 0 &&
-                (_wcsicmp(folder.c_str(), L"HoYoShade") == 0 ||
-                 _wcsicmp(folder.c_str(), L"OpenHoYoShade") == 0))
-                settings.readyMarker = L"HOYOSHADE_READY:9999";
-        }
+        if (settings.readyMarker.empty() && IsReShadeCompanion(settings))
+            settings.readyMarker = L"HOYOSHADE_READY:9999";
         return settings;
+    }
+
+    fs::path AppCore::LocalReShadeDirectory() const
+    {
+        return m_baseDirectory / L"OpenHoYoShade";
+    }
+
+    bool AppCore::LocalReShadeInstalled() const
+    {
+        const auto root = LocalReShadeDirectory();
+        std::error_code ec;
+        for (auto file : { L"inject.exe", L"ReShade64.dll", L"LauncherResource\\INIBuild.exe",
+            L"LauncherResource\\Sample.ini", L"LauncherResource\\FileList.txt" })
+            if (!fs::is_regular_file(root / file, ec) || ec) return false;
+        return true;
+    }
+
+    bool AppCore::LocalReShadeEnabled() const
+    {
+        return LoadSettings().localReShadeEnabled;
+    }
+
+    std::wstring AppCore::LocalReShadeVersion() const
+    {
+        auto file = LocalReShadeDirectory() / L"ReShade64.dll";
+        DWORD unused{};
+        auto size = GetFileVersionInfoSizeW(file.c_str(), &unused);
+        if (!size) return {};
+        std::vector<unsigned char> bytes(size);
+        if (!GetFileVersionInfoW(file.c_str(), 0, size, bytes.data())) return {};
+        void* value{};
+        UINT length{};
+        if (!VerQueryValueW(bytes.data(), L"\\", &value, &length) || !value ||
+            length < sizeof(VS_FIXEDFILEINFO)) return {};
+        auto const* v = static_cast<VS_FIXEDFILEINFO const*>(value);
+        if (v->dwSignature != 0xFEEF04BD) return {};
+        auto result = std::to_wstring(HIWORD(v->dwFileVersionMS)) + L"." +
+            std::to_wstring(LOWORD(v->dwFileVersionMS)) + L"." +
+            std::to_wstring(HIWORD(v->dwFileVersionLS));
+        if (LOWORD(v->dwFileVersionLS)) result += L"." + std::to_wstring(LOWORD(v->dwFileVersionLS));
+        return result;
+    }
+
+    OperationResult AppCore::SetLocalReShadeEnabled(bool enabled)
+    {
+        try
+        {
+            if (enabled && !LocalReShadeInstalled())
+                return OperationResult::Fail(L"请先将完整的 OpenHoYoShade 框架放入本地框架目录。");
+            auto settings = LoadSettings();
+            settings.localReShadeEnabled = enabled;
+            SaveSettings(settings);
+            return OperationResult::Ok(enabled ? L"本地 ReShade 已启用。" : L"本地 ReShade 已关闭。");
+        }
+        catch (...)
+        {
+            return OperationResult::Fail(L"保存 ReShade 设置失败。");
+        }
+    }
+
+    CompanionSettings AppCore::GetLocalReShadeSettings() const
+    {
+        CompanionSettings companion;
+        companion.enabled = LocalReShadeEnabled();
+        companion.executable = (LocalReShadeDirectory() / L"inject.exe").wstring();
+        companion.arguments = L"YuanShen.exe";
+        companion.readyMarker = L"HOYOSHADE_READY:9999";
+        return companion;
     }
 
     OperationResult AppCore::SetCompanionSettings(CompanionSettings const& companion)
@@ -1174,6 +1246,7 @@ namespace gas
             if (text.empty()) return settings;
             auto obj = winrt::Windows::Data::Json::JsonObject::Parse(winrt::hstring(text));
             settings.manualGamePath = obj.GetNamedString(L"manualGamePath", L"").c_str();
+            settings.localReShadeEnabled = obj.GetNamedBoolean(L"localReShadeEnabled", false);
             settings.companion.enabled = obj.GetNamedBoolean(L"companionEnabled", false);
             settings.companion.executable = obj.GetNamedString(L"companionExecutable", L"").c_str();
             settings.companion.arguments = obj.GetNamedString(L"companionArguments", L"").c_str();
@@ -1188,6 +1261,7 @@ namespace gas
         using namespace winrt::Windows::Data::Json;
         JsonObject obj;
         obj.Insert(L"manualGamePath", JsonValue::CreateStringValue(winrt::hstring(settings.manualGamePath)));
+        obj.Insert(L"localReShadeEnabled", JsonValue::CreateBooleanValue(settings.localReShadeEnabled));
         obj.Insert(L"companionEnabled", JsonValue::CreateBooleanValue(settings.companion.enabled));
         obj.Insert(L"companionExecutable", JsonValue::CreateStringValue(winrt::hstring(settings.companion.executable)));
         obj.Insert(L"companionArguments", JsonValue::CreateStringValue(winrt::hstring(settings.companion.arguments)));

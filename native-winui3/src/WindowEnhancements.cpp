@@ -95,8 +95,8 @@ namespace winrt::GenshinAccountSwitcher::implementation
         RECT rect{
             0,
             0,
-            static_cast<LONG>(std::lround(320.0 * scale)),
-            static_cast<LONG>(std::lround(640.0 * scale))
+            static_cast<LONG>(std::lround(780.0 * scale)),
+            static_cast<LONG>(std::lround(680.0 * scale))
         };
 
         auto exStyle = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);

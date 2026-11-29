@@ -98,6 +98,7 @@ namespace winrt::GenshinAccountSwitcher::implementation
             m_core.Initialize();
             gas::diagnostics::TraceStartup("MainWindow.core-initialize.complete");
             m_initialized = true;
+            RefreshLaunchSettingsUi();
             m_gameWasRunning = m_core.IsGameRunning();
             m_lastObservedGameRunning = m_gameWasRunning;
             gas::diagnostics::TraceStartup("MainWindow.refresh-ui.begin");
@@ -135,6 +136,7 @@ namespace winrt::GenshinAccountSwitcher::implementation
         gas::diagnostics::TraceStartup("Window.activated-event.enter");
         if (args.WindowActivationState() == WindowActivationState::Deactivated) return;
         if (!m_initialized) return;
+        if (!m_operationBusy && !m_launchPending) RefreshLaunchSettingsUi();
 
         if (m_firstActivation)
         {
@@ -441,6 +443,9 @@ namespace winrt::GenshinAccountSwitcher::implementation
 
         SwitchButton().IsEnabled(selected && allowed);
         SwitchLaunchButton().IsEnabled(allowed);
+        GamePathBrowseButton().IsEnabled(allowed);
+        ReShadeToggle().IsEnabled(allowed && (m_localReShadeInstalled || ReShadeToggle().IsOn()));
+        ReShadeManageButton().IsEnabled(m_initialized);
         CompanionSettingsMenuItem().IsEnabled(m_initialized && !m_operationBusy && !m_launchPending);
         UpdateMenuItem().IsEnabled(selected && allowed);
         RenameMenuItem().IsEnabled(selected && !m_operationBusy && !m_settlementRunning);
@@ -662,7 +667,7 @@ namespace winrt::GenshinAccountSwitcher::implementation
     {
         auto lifetime = get_strong();
         std::wstring failure;
-        winrt::handle companionProcess;
+        std::vector<winrt::handle> companionProcesses;
         try
         {
             const auto gamePath = m_core.ResolveGameExecutable();
@@ -673,22 +678,38 @@ namespace winrt::GenshinAccountSwitcher::implementation
                 co_return false;
             }
             EnsureFpsWorkerRunning();
-            auto companion = m_core.GetCompanionSettings();
+            auto external = m_core.GetCompanionSettings();
+            auto local = m_core.GetLocalReShadeSettings();
+            std::vector<gas::CompanionSettings> companions;
+            if (external.enabled && !(local.enabled && gas::AppCore::IsReShadeCompanion(external)))
+                companions.push_back(std::move(external));
+            if (local.enabled)
+            {
+                if (!m_core.LocalReShadeInstalled())
+                {
+                    if (m_trayHidden) RestoreFromTray();
+                    co_await ShowMessageAsync(L"ReShade 框架不完整", L"请在管理 ReShade 中打开框架目录，补全文件或关闭本地 ReShade 后重试。");
+                    co_return false;
+                }
+                companions.push_back(std::move(local));
+            }
             bool shellLaunch = false;
-            if (companion.enabled)
+            for (auto const& companion : companions)
             {
                 SetStatus(L"正在启动第三方程序…");
+                companionProcesses.emplace_back();
                 winrt::apartment_context ui;
                 co_await winrt::resume_background();
-                auto result = m_core.StartCompanion(companion, companionProcess);
+                auto result = m_core.StartCompanion(companion, companionProcesses.back());
                 co_await ui;
-                shellLaunch = result.success;
+                shellLaunch = shellLaunch || result.success;
                 if (!result.success)
                 {
                     if (m_trayHidden) RestoreFromTray();
                     if (!(co_await ConfirmAsync(L"第三方程序启动失败",
-                        result.message + L"\n\n是否继续直接启动原神？", L"继续启动")))
+                        result.message + L"\n\n是否继续启动原神？", L"继续启动")))
                     {
+                        for (auto& process : companionProcesses) m_core.StopCompanion(process);
                         SetStatus(L"已取消游戏启动。");
                         co_return false;
                     }
@@ -720,7 +741,7 @@ namespace winrt::GenshinAccountSwitcher::implementation
         {
             failure = L"启动原神时发生异常。";
         }
-        m_core.StopCompanion(companionProcess);
+        for (auto& process : companionProcesses) m_core.StopCompanion(process);
         m_launchPending = false;
         if (m_trayHidden) RestoreFromTray();
         UpdateButtonStates();
@@ -1018,8 +1039,67 @@ namespace winrt::GenshinAccountSwitcher::implementation
         auto path = ChooseGameExecutable();
         if (path.empty()) return;
         auto result = m_core.SetManualGameExecutable(path);
+        if (result.success) RefreshLaunchSettingsUi();
         SetStatus(result.success ? L"原神路径已保存。" : result.message);
         if (!result.success) ShowMessage(L"路径无效", result.message);
+    }
+
+    void MainWindow::RefreshLaunchSettingsUi()
+    {
+        if (!m_initialized) return;
+        m_refreshingReShade = true;
+        try
+        {
+            const auto path = m_core.ResolveGameExecutable();
+            GamePathText().Text(H(path.empty() ? std::wstring{} : std::filesystem::path(path).parent_path().wstring()));
+            GamePathStatus().Text(path.empty() ? L"尚未识别游戏" : L"已识别 YuanShen.exe");
+
+            m_localReShadeInstalled = m_core.LocalReShadeInstalled();
+            ReShadeToggle().IsOn(m_core.LocalReShadeEnabled());
+            auto version = m_localReShadeInstalled ? m_core.LocalReShadeVersion() : std::wstring{};
+            if (!m_localReShadeInstalled)
+                ReShadeVersionText().Text(L"OpenHoYoShade · 框架未安装或文件不完整");
+            else
+                ReShadeVersionText().Text(H(version.empty() ? L"OpenHoYoShade · 框架已安装" :
+                    L"OpenHoYoShade · ReShade " + version));
+        }
+        catch (...)
+        {
+            m_localReShadeInstalled = false;
+            ReShadeVersionText().Text(L"无法读取框架状态");
+        }
+        m_refreshingReShade = false;
+        UpdateButtonStates();
+    }
+
+    void MainWindow::OnReShadeToggleChanged(IInspectable const&, RoutedEventArgs const&)
+    {
+        if (!m_initialized || m_refreshingReShade) return;
+        auto result = m_core.SetLocalReShadeEnabled(ReShadeToggle().IsOn());
+        RefreshLaunchSettingsUi();
+        SetStatus(result.message);
+        if (!result.success) ShowMessage(L"ReShade 设置", result.message);
+    }
+
+    void MainWindow::OnOpenReShadeDirectoryClick(IInspectable const& sender, RoutedEventArgs const&)
+    {
+        if (!m_initialized) return;
+        try
+        {
+            const auto key = unbox_value<hstring>(sender.as<MenuFlyoutItem>().Tag());
+            auto path = m_core.LocalReShadeDirectory();
+            if (key == L"Addons") path /= L"reshade-shaders\\Addons";
+            else if (key == L"Shaders") path /= L"reshade-shaders\\Shaders";
+            else if (key == L"Textures") path /= L"reshade-shaders\\Textures";
+            else if (key == L"Presets") path /= L"Presets";
+            else if (key != L"Root") return;
+            std::filesystem::create_directories(path);
+            OpenPath(path);
+        }
+        catch (...)
+        {
+            SetStatus(L"无法打开 ReShade 资源目录。");
+        }
     }
 
     void MainWindow::OnCompanionSettingsClick(IInspectable const&, RoutedEventArgs const&)

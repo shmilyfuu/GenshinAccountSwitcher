@@ -24,6 +24,8 @@ namespace winrt::GenshinAccountSwitcher::implementation
         void OnFpsSliderChanged(IInspectable const&, Microsoft::UI::Xaml::Controls::Primitives::RangeBaseValueChangedEventArgs const&);
         void OnRestoreClick(IInspectable const&, Microsoft::UI::Xaml::RoutedEventArgs const&);
         void OnSelectGamePathClick(IInspectable const&, Microsoft::UI::Xaml::RoutedEventArgs const&);
+        void OnReShadeToggleChanged(IInspectable const&, Microsoft::UI::Xaml::RoutedEventArgs const&);
+        void OnOpenReShadeDirectoryClick(IInspectable const&, Microsoft::UI::Xaml::RoutedEventArgs const&);
         void OnCompanionSettingsClick(IInspectable const&, Microsoft::UI::Xaml::RoutedEventArgs const&);
         void OnOpenDataDirectoryClick(IInspectable const&, Microsoft::UI::Xaml::RoutedEventArgs const&);
         void OnOpenLogClick(IInspectable const&, Microsoft::UI::Xaml::RoutedEventArgs const&);
@@ -57,6 +59,8 @@ namespace winrt::GenshinAccountSwitcher::implementation
         bool m_fpsControlsReady{ false };
         bool m_syncingFpsControls{ false };
         bool m_fpsEnabled{ false };
+        bool m_refreshingReShade{ false };
+        bool m_localReShadeInstalled{ false };
         int m_fpsTarget{ 120 };
         bool m_fpsWorkerLaunchFailed{ false };
         bool m_fpsConfigWriteFailed{ false };
@@ -102,6 +106,7 @@ namespace winrt::GenshinAccountSwitcher::implementation
         winrt::fire_and_forget LaunchGameFromUi();
         winrt::Windows::Foundation::IAsyncOperation<bool> LaunchConfiguredGameAsync();
         winrt::fire_and_forget EditCompanionSettingsAsync();
+        void RefreshLaunchSettingsUi();
         void InitializeFpsControls();
         void SaveFpsSettings();
         void UpdateFpsInputs();

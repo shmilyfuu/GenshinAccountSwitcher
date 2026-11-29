@@ -47,6 +47,7 @@ namespace gas
     {
         std::wstring manualGamePath;
         CompanionSettings companion;
+        bool localReShadeEnabled{ false };
     };
 
     enum class CurrentMatchKind
@@ -114,6 +115,13 @@ namespace gas
         OperationResult LaunchGame(std::wstring const& path, winrt::handle& process, bool shellLaunch);
         OperationResult VerifyGameLaunch(HANDLE process, bool shellLaunch) const;
         CompanionSettings GetCompanionSettings() const;
+        std::filesystem::path LocalReShadeDirectory() const;
+        bool LocalReShadeInstalled() const;
+        bool LocalReShadeEnabled() const;
+        std::wstring LocalReShadeVersion() const;
+        OperationResult SetLocalReShadeEnabled(bool enabled);
+        CompanionSettings GetLocalReShadeSettings() const;
+        static bool IsReShadeCompanion(CompanionSettings const& companion);
         OperationResult SetCompanionSettings(CompanionSettings const& companion);
         OperationResult StartCompanion(CompanionSettings const& companion, winrt::handle& process) const;
         void StopCompanion(winrt::handle& process) const noexcept;
