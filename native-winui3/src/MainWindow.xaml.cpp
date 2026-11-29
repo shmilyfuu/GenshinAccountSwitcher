@@ -662,6 +662,7 @@ namespace winrt::GenshinAccountSwitcher::implementation
     {
         auto lifetime = get_strong();
         std::wstring failure;
+        winrt::handle companionProcess;
         try
         {
             const auto gamePath = m_core.ResolveGameExecutable();
@@ -671,6 +672,7 @@ namespace winrt::GenshinAccountSwitcher::implementation
                 co_await ShowMessageAsync(L"启动失败", L"没有找到 YuanShen.exe，请先手动指定游戏路径。");
                 co_return false;
             }
+            EnsureFpsWorkerRunning();
             auto companion = m_core.GetCompanionSettings();
             bool shellLaunch = false;
             if (companion.enabled)
@@ -678,7 +680,7 @@ namespace winrt::GenshinAccountSwitcher::implementation
                 SetStatus(L"正在启动第三方程序…");
                 winrt::apartment_context ui;
                 co_await winrt::resume_background();
-                auto result = gas::AppCore::StartCompanion(companion);
+                auto result = m_core.StartCompanion(companion, companionProcess);
                 co_await ui;
                 shellLaunch = result.success;
                 if (!result.success)
@@ -692,7 +694,6 @@ namespace winrt::GenshinAccountSwitcher::implementation
                     }
                 }
             }
-            EnsureFpsWorkerRunning();
             m_launchPending = true;
             m_launchPendingDeadline = GetTickCount64() + 20000;
             UpdateButtonStates();
@@ -719,6 +720,7 @@ namespace winrt::GenshinAccountSwitcher::implementation
         {
             failure = L"启动原神时发生异常。";
         }
+        m_core.StopCompanion(companionProcess);
         m_launchPending = false;
         if (m_trayHidden) RestoreFromTray();
         UpdateButtonStates();
@@ -1074,7 +1076,7 @@ namespace winrt::GenshinAccountSwitcher::implementation
         TextBox marker;
         marker.Header(box_value(L"就绪标记（选填）"));
         marker.Text(H(current.readyMarker));
-        marker.PlaceholderText(L"留空时启动程序后直接继续");
+        marker.PlaceholderText(L"HoYoShade 自动识别；其他程序可留空");
         marker.MaxLength(256);
         panel.Children().Append(marker);
 

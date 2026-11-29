@@ -115,7 +115,8 @@ namespace gas
         OperationResult VerifyGameLaunch(HANDLE process, bool shellLaunch) const;
         CompanionSettings GetCompanionSettings() const;
         OperationResult SetCompanionSettings(CompanionSettings const& companion);
-        static OperationResult StartCompanion(CompanionSettings const& companion);
+        OperationResult StartCompanion(CompanionSettings const& companion, winrt::handle& process) const;
+        void StopCompanion(winrt::handle& process) const noexcept;
 
         bool IsGameRunning() const;
         static std::wstring ParseUid(RegistryValueBlob const& blob);

@@ -10,6 +10,9 @@
 #include <cwctype>
 #include <cstdint>
 #include <cstdio>
+#include <atomic>
+#include <memory>
+#include <thread>
 
 #pragma comment(lib, "Crypt32.lib")
 #pragma comment(lib, "Advapi32.lib")
@@ -580,7 +583,17 @@ namespace gas
 
     CompanionSettings AppCore::GetCompanionSettings() const
     {
-        return LoadSettings().companion;
+        auto settings = LoadSettings().companion;
+        if (settings.readyMarker.empty() && !settings.executable.empty())
+        {
+            const fs::path exe(settings.executable);
+            const auto folder = exe.parent_path().filename().wstring();
+            if (_wcsicmp(exe.filename().c_str(), L"inject.exe") == 0 &&
+                (_wcsicmp(folder.c_str(), L"HoYoShade") == 0 ||
+                 _wcsicmp(folder.c_str(), L"OpenHoYoShade") == 0))
+                settings.readyMarker = L"HOYOSHADE_READY:9999";
+        }
+        return settings;
     }
 
     OperationResult AppCore::SetCompanionSettings(CompanionSettings const& companion)
@@ -608,7 +621,22 @@ namespace gas
         }
     }
 
-    OperationResult AppCore::StartCompanion(CompanionSettings const& companion)
+    void AppCore::StopCompanion(winrt::handle& process) const noexcept
+    {
+        if (!process) return;
+        const auto pid = GetProcessId(process.get());
+        if (WaitForSingleObject(process.get(), 0) == WAIT_TIMEOUT)
+        {
+            if (TerminateProcess(process.get(), ERROR_CANCELLED))
+                Log(L"Companion", L"Stopped | pid=" + std::to_wstring(pid));
+            else
+                Log(L"Companion", L"StopFailed | pid=" + std::to_wstring(pid) +
+                    L" | error=" + std::to_wstring(GetLastError()));
+        }
+        process.close();
+    }
+
+    OperationResult AppCore::StartCompanion(CompanionSettings const& companion, winrt::handle& process) const
     {
         if (!companion.enabled) return OperationResult::Ok(L"");
         try
@@ -618,47 +646,44 @@ namespace gas
                 _wcsicmp(exe.extension().c_str(), L".exe") != 0)
                 return OperationResult::Fail(L"第三方程序路径无效，请检查联动设置。");
 
-            auto working = exe.parent_path().wstring();
-            std::wstring command = L"\"" + exe.wstring() + L"\"";
+            const auto working = exe.parent_path().wstring();
+            auto command = L"\"" + exe.wstring() + L"\"";
             if (!companion.arguments.empty()) command += L" " + companion.arguments;
-
             const bool waitReady = !companion.readyMarker.empty();
+            Log(L"Companion", L"Request | path=" + exe.wstring() +
+                (waitReady ? L" | waitReady=true" : L" | waitReady=false"));
+
             STARTUPINFOEXW startup{};
             startup.StartupInfo.cb = waitReady ? sizeof(startup) : sizeof(STARTUPINFOW);
-            winrt::handle output, input, reader;
+            winrt::handle stdoutRead, stdoutWrite, stderrRead, stderrWrite, input;
             std::vector<unsigned char> attributes;
             struct AttributeGuard
             {
                 PPROC_THREAD_ATTRIBUTE_LIST list{};
                 ~AttributeGuard() { if (list) DeleteProcThreadAttributeList(list); }
             } attributeGuard;
-            struct TempGuard
-            {
-                wchar_t path[MAX_PATH + 1]{};
-                ~TempGuard() { if (path[0]) DeleteFileW(path); }
-            } temp;
+
             if (waitReady)
             {
-                // Keep the output writable for the child after the readiness check finishes.
-                wchar_t folder[MAX_PATH + 1]{};
-                const auto length = GetTempPathW(static_cast<DWORD>(std::size(folder)), folder);
-                if (!length || length >= std::size(folder) || !GetTempFileNameW(folder, L"GAS", 0, temp.path))
-                    return OperationResult::Fail(L"无法创建第三方程序的就绪检测文件。");
                 SECURITY_ATTRIBUTES inherit{ sizeof(inherit), nullptr, TRUE };
-                auto out = CreateFileW(temp.path, GENERIC_WRITE | DELETE,
-                    FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, &inherit,
-                    OPEN_EXISTING, FILE_ATTRIBUTE_TEMPORARY | FILE_FLAG_DELETE_ON_CLOSE, nullptr);
-                if (out == INVALID_HANDLE_VALUE) throw Win32Error("CreateFileW");
-                output.attach(out);
-                auto in = CreateFileW(L"NUL", GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE,
-                    &inherit, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+                const auto makePipe = [&inherit](winrt::handle& reader, winrt::handle& writer)
+                {
+                    HANDLE read{}, write{};
+                    if (!CreatePipe(&read, &write, &inherit, 0))
+                        throw Win32Error("CreatePipe");
+                    reader.attach(read);
+                    writer.attach(write);
+                    if (!SetHandleInformation(reader.get(), HANDLE_FLAG_INHERIT, 0))
+                        throw Win32Error("SetHandleInformation");
+                };
+                makePipe(stdoutRead, stdoutWrite);
+                makePipe(stderrRead, stderrWrite);
+
+                const auto in = CreateFileW(L"NUL", GENERIC_READ,
+                    FILE_SHARE_READ | FILE_SHARE_WRITE, &inherit, OPEN_EXISTING,
+                    FILE_ATTRIBUTE_NORMAL, nullptr);
                 if (in == INVALID_HANDLE_VALUE) throw Win32Error("CreateFileW");
                 input.attach(in);
-                auto read = CreateFileW(temp.path, GENERIC_READ,
-                    FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
-                    OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
-                if (read == INVALID_HANDLE_VALUE) throw Win32Error("CreateFileW");
-                reader.attach(read);
 
                 SIZE_T size = 0;
                 InitializeProcThreadAttributeList(nullptr, 1, 0, &size);
@@ -668,74 +693,138 @@ namespace gas
                 if (!InitializeProcThreadAttributeList(startup.lpAttributeList, 1, 0, &size))
                     throw Win32Error("InitializeProcThreadAttributeList");
                 attributeGuard.list = startup.lpAttributeList;
-                HANDLE handles[]{ output.get(), input.get() };
-                if (!UpdateProcThreadAttribute(startup.lpAttributeList, 0, PROC_THREAD_ATTRIBUTE_HANDLE_LIST,
-                    handles, sizeof(handles), nullptr, nullptr))
+                HANDLE handles[]{ stdoutWrite.get(), stderrWrite.get(), input.get() };
+                if (!UpdateProcThreadAttribute(startup.lpAttributeList, 0,
+                    PROC_THREAD_ATTRIBUTE_HANDLE_LIST, handles, sizeof(handles), nullptr, nullptr))
                     throw Win32Error("UpdateProcThreadAttribute");
+
                 startup.StartupInfo.dwFlags = STARTF_USESTDHANDLES;
                 startup.StartupInfo.hStdInput = input.get();
-                startup.StartupInfo.hStdOutput = output.get();
-                startup.StartupInfo.hStdError = output.get();
-
-                PROCESS_INFORMATION process{};
-                if (!CreateProcessW(exe.c_str(), command.data(), nullptr, nullptr, TRUE,
-                    EXTENDED_STARTUPINFO_PRESENT | CREATE_NO_WINDOW, nullptr, working.c_str(),
-                    &startup.StartupInfo, &process))
-                    return OperationResult::Fail(L"启动第三方程序失败（错误 " + std::to_wstring(GetLastError()) + L"）。");
-                winrt::handle child{ process.hProcess }, thread{ process.hThread };
-                output.close();
-                input.close();
-
-                const auto marker = winrt::to_string(winrt::hstring(companion.readyMarker));
-                const auto deadline = GetTickCount64() + 30000;
-                std::string tail;
-                char buffer[4096];
-                do
-                {
-                    DWORD count = 0;
-                    if (ReadFile(reader.get(), buffer, sizeof(buffer), &count, nullptr) && count)
-                    {
-                        tail.append(buffer, count);
-                        if (tail.find(marker) != std::string::npos)
-                            return OperationResult::Ok(L"第三方程序已就绪。");
-                        if (tail.size() > marker.size())
-                            tail.erase(0, tail.size() - marker.size());
-                    }
-                    if (WaitForSingleObject(child.get(), 0) == WAIT_OBJECT_0)
-                    {
-                        // Drain any final output before reporting an early exit.
-                        while (ReadFile(reader.get(), buffer, sizeof(buffer), &count, nullptr) && count)
-                        {
-                            tail.append(buffer, count);
-                            if (tail.find(marker) != std::string::npos)
-                                return OperationResult::Ok(L"第三方程序已就绪。");
-                            if (tail.size() > marker.size()) tail.erase(0, tail.size() - marker.size());
-                        }
-                        DWORD code = 0;
-                        GetExitCodeProcess(child.get(), &code);
-                        return OperationResult::Fail(L"第三方程序提前退出（退出码 " + std::to_wstring(code) + L"）。");
-                    }
-                    Sleep(25);
-                } while (GetTickCount64() < deadline);
-                TerminateProcess(child.get(), ERROR_TIMEOUT);
-                return OperationResult::Fail(L"等待第三方程序就绪超时（30 秒）。");
+                startup.StartupInfo.hStdOutput = stdoutWrite.get();
+                startup.StartupInfo.hStdError = stderrWrite.get();
             }
 
-            PROCESS_INFORMATION process{};
-            if (!CreateProcessW(exe.c_str(), command.data(), nullptr, nullptr, FALSE, 0,
-                nullptr, working.c_str(), &startup.StartupInfo, &process))
-                return OperationResult::Fail(L"启动第三方程序失败（错误 " + std::to_wstring(GetLastError()) + L"）。");
-            winrt::handle child{ process.hProcess }, thread{ process.hThread };
-            if (WaitForSingleObject(child.get(), 300) == WAIT_OBJECT_0)
+            PROCESS_INFORMATION pi{};
+            const DWORD flags = waitReady ? EXTENDED_STARTUPINFO_PRESENT | CREATE_NO_WINDOW : 0;
+            if (!CreateProcessW(exe.c_str(), command.data(), nullptr, nullptr, waitReady ? TRUE : FALSE,
+                flags, nullptr, working.c_str(), &startup.StartupInfo, &pi))
             {
-                DWORD code = 0;
-                if (GetExitCodeProcess(child.get(), &code) && code != 0)
-                    return OperationResult::Fail(L"第三方程序启动失败（退出码 " + std::to_wstring(code) + L"）。");
+                const auto error = GetLastError();
+                Log(L"Companion", L"Failed | error=" + std::to_wstring(error));
+                return OperationResult::Fail(L"启动第三方程序失败（Windows 错误 " + std::to_wstring(error) + L"）。");
             }
-            return OperationResult::Ok(L"第三方程序已启动。");
+            process.attach(pi.hProcess);
+            winrt::handle thread{ pi.hThread };
+            Log(L"Companion", L"Created | pid=" + std::to_wstring(pi.dwProcessId));
+
+            if (!waitReady)
+            {
+                if (WaitForSingleObject(process.get(), 300) == WAIT_OBJECT_0)
+                {
+                    DWORD code = 0;
+                    if (GetExitCodeProcess(process.get(), &code) && code != 0)
+                    {
+                        Log(L"Companion", L"EarlyExit | exitCode=" + std::to_wstring(code));
+                        StopCompanion(process);
+                        return OperationResult::Fail(L"第三方程序启动失败（退出码 " + std::to_wstring(code) + L"）。");
+                    }
+                }
+                return OperationResult::Ok(L"第三方程序已启动。");
+            }
+
+            stdoutWrite.close();
+            stderrWrite.close();
+            input.close();
+
+            // The reader owns the pipes and a separate process handle, so both streams
+            // remain drained after the ready signal and until the child exits.
+            HANDLE duplicate{};
+            if (!DuplicateHandle(GetCurrentProcess(), process.get(), GetCurrentProcess(),
+                &duplicate, SYNCHRONIZE, FALSE, 0))
+                throw Win32Error("DuplicateHandle");
+
+            winrt::handle observed{ duplicate };
+            auto ready = std::make_shared<std::atomic<bool>>(false);
+            const auto marker = winrt::to_string(winrt::hstring(companion.readyMarker));
+
+            std::thread([out = std::move(stdoutRead), err = std::move(stderrRead),
+                child = std::move(observed), ready, marker]() mutable
+            {
+                try
+                {
+                    std::string tail;
+                    const auto drain = [&](winrt::handle& pipe, bool inspect)
+                    {
+                        if (!pipe) return;
+                        char buffer[4096];
+                        for (int i = 0; i < 16; ++i)
+                        {
+                            DWORD available{};
+                            if (!PeekNamedPipe(pipe.get(), nullptr, 0, nullptr, &available, nullptr))
+                            {
+                                pipe.close();
+                                return;
+                            }
+                            if (!available) return;
+                            DWORD read{};
+                            if (!ReadFile(pipe.get(), buffer,
+                                (std::min)(available, static_cast<DWORD>(sizeof(buffer))), &read, nullptr) || !read)
+                            {
+                                pipe.close();
+                                return;
+                            }
+                            if (inspect && !ready->load())
+                            {
+                                tail.append(buffer, read);
+                                if (tail.find(marker) != std::string::npos)
+                                    ready->store(true);
+                                else if (tail.size() > marker.size())
+                                    tail.erase(0, tail.size() - marker.size());
+                            }
+                        }
+                    };
+
+                    for (;;)
+                    {
+                        drain(out, false);
+                        drain(err, true);
+                        if (WaitForSingleObject(child.get(), 0) != WAIT_TIMEOUT)
+                            break;
+                        if (!out && !err) break;
+                        Sleep(10);
+                    }
+                }
+                catch (...) {}
+            }).detach();
+
+            const auto deadline = GetTickCount64() + 30000;
+            do
+            {
+                if (WaitForSingleObject(process.get(), 0) == WAIT_OBJECT_0)
+                {
+                    DWORD code = 0;
+                    GetExitCodeProcess(process.get(), &code);
+                    Log(L"Companion", L"EarlyExit | pid=" + std::to_wstring(pi.dwProcessId) +
+                        L" | exitCode=" + std::to_wstring(code));
+                    StopCompanion(process);
+                    return OperationResult::Fail(L"第三方程序提前退出（退出码 " + std::to_wstring(code) + L"）。");
+                }
+                if (ready->load())
+                {
+                    Log(L"Companion", L"Ready | pid=" + std::to_wstring(pi.dwProcessId));
+                    return OperationResult::Ok(L"第三方程序已就绪。");
+                }
+                Sleep(10);
+            } while (GetTickCount64() < deadline);
+
+            Log(L"Companion", L"ReadyTimeout | pid=" + std::to_wstring(pi.dwProcessId));
+            StopCompanion(process);
+            return OperationResult::Fail(L"等待第三方程序就绪超时（30 秒）。");
         }
         catch (...)
         {
+            StopCompanion(process);
+            Log(L"Companion", L"Failed | exception");
             return OperationResult::Fail(L"启动第三方程序时发生异常。");
         }
     }
