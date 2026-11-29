@@ -152,8 +152,35 @@ bool ready() {
     }
     return false;
 }
+// Preserve user arguments and supply the required flag for direct game launches.
+bool effectiveArguments(fs::path const& p, std::wstring& result) {
+    result=value(args);
+    if(_wcsicmp(p.filename().c_str(),L"AzurPromilia.exe")!=0) return true;
+    constexpr wchar_t required[]=L"-start=azurpromilia_launcher";
+    auto command=L"launcher.exe "+result;
+    int count=0;
+    auto argv=CommandLineToArgvW(command.c_str(),&count);
+    if(!argv) return false;
+    bool found=false, valid=true;
+    for(int i=1;i<count;i++){
+        if(_wcsnicmp(argv[i],L"-start=",7)==0 || _wcsicmp(argv[i],L"-start")==0){
+            if(wcscmp(argv[i],required)!=0 || found) { valid=false; break; }
+            found=true;
+        }
+    }
+    LocalFree(argv);
+    if(!valid) return false;
+    if(!found){
+        if(!result.empty()) result+=L" ";
+        result+=required;
+    }
+    return true;
+}
 void beginGame() {
-    if(!startProgram(fs::path(value(launch)),value(args))){reset(L"启动失败，请检查启动程序路径。");return;}
+    fs::path p(value(launch));
+    std::wstring effective;
+    if(!effectiveArguments(p,effective)){reset(L"启动参数冲突，请检查 -start 参数。");return;}
+    if(!startProgram(p,effective)){reset(L"启动失败，请检查启动程序路径。");return;}
     stage=Stage::Game;deadline=GetTickCount64()+300000;
     show(L"等待蓝色星原启动（如出现官方启动器，请点击开始游戏）");
 }
@@ -164,6 +191,8 @@ void begin() {
     if(!exe(gp)||_wcsicmp(gp.filename().c_str(),L"AzurPromilia.exe")!=0){show(L"请选择 AzurPromilia.exe。");return;}
     if(lp.empty()){lp=gp;SetWindowTextW(launch,lp.c_str());}
     if(!exe(lp)){show(L"请选择有效的游戏启动程序。");return;}
+    std::wstring effective;
+    if(!effectiveArguments(lp,effective)){show(L"启动参数冲突，请检查 -start 参数。");return;}
     withShade=SendMessageW(enabled,BM_GETCHECK,0,0)==BST_CHECKED;
     if(withShade && (!exe(ip)||_wcsicmp(ip.filename().c_str(),L"inject.exe")!=0 ||
        !regular(ip.parent_path()/L"ReShade64.dll"))){show(L"请选择已有的 inject.exe，并检查同目录 ReShade64.dll。");return;}
@@ -228,7 +257,7 @@ LRESULT CALLBACK proc(HWND h,UINT msg,WPARAM w,LPARAM l){
         game=field(L"游戏程序",18,Game,BrowseGame);
         launch=field(L"启动程序（可选择官方启动器）",82,Launch,BrowseLaunch);
         injector=field(L"OpenHoYoShade 注入器",146,Injector,BrowseInjector);
-        control(L"STATIC",L"启动参数",0,20,210,450,22);
+        control(L"STATIC",L"额外启动参数（直启游戏自动添加必需参数）",0,20,210,504,22);
         args=control(L"EDIT",L"",WS_TABSTOP|ES_AUTOHSCROLL,20,234,504,28,Args,WS_EX_CLIENTEDGE);
         enabled=control(L"BUTTON",L"启用 ReShade 注入",WS_TABSTOP|BS_AUTOCHECKBOX,20,278,220,26,Enable);
         control(L"BUTTON",L"插件目录",WS_TABSTOP,345,278,85,28,Plugins);
@@ -270,7 +299,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int){
     if(!RegisterClassW(&wc))return 1;
     DWORD style=WS_OVERLAPPED|WS_CAPTION|WS_SYSMENU|WS_MINIMIZEBOX;
     RECT r{0,0,544,436};AdjustWindowRect(&r,style,FALSE);
-    auto h=CreateWindowW(wc.lpszClassName,L"蓝色星原启动工具",style,CW_USEDEFAULT,CW_USEDEFAULT,r.right-r.left,r.bottom-r.top,nullptr,nullptr,instance,nullptr);
+    auto h=CreateWindowW(wc.lpszClassName,L"蓝色星原启动工具 v0.1.1",style,CW_USEDEFAULT,CW_USEDEFAULT,r.right-r.left,r.bottom-r.top,nullptr,nullptr,instance,nullptr);
     if(!h)return 1;
     ShowWindow(h,SW_SHOW);UpdateWindow(h);
     MSG m{};while(GetMessageW(&m,nullptr,0,0)>0){if(!IsDialogMessageW(h,&m)){TranslateMessage(&m);DispatchMessageW(&m);}}
