@@ -24,6 +24,7 @@ namespace winrt::GenshinAccountSwitcher::implementation
         void OnFpsSliderChanged(IInspectable const&, Microsoft::UI::Xaml::Controls::Primitives::RangeBaseValueChangedEventArgs const&);
         void OnRestoreClick(IInspectable const&, Microsoft::UI::Xaml::RoutedEventArgs const&);
         void OnSelectGamePathClick(IInspectable const&, Microsoft::UI::Xaml::RoutedEventArgs const&);
+        void OnCompanionSettingsClick(IInspectable const&, Microsoft::UI::Xaml::RoutedEventArgs const&);
         void OnOpenDataDirectoryClick(IInspectable const&, Microsoft::UI::Xaml::RoutedEventArgs const&);
         void OnOpenLogClick(IInspectable const&, Microsoft::UI::Xaml::RoutedEventArgs const&);
 
@@ -98,7 +99,9 @@ namespace winrt::GenshinAccountSwitcher::implementation
         void UpdateAccountVisuals();
         void UpdateButtonStates();
         bool IsInteractionBlocked() const;
-        void LaunchGameFromUi();
+        winrt::fire_and_forget LaunchGameFromUi();
+        winrt::Windows::Foundation::IAsyncOperation<bool> LaunchConfiguredGameAsync();
+        winrt::fire_and_forget EditCompanionSettingsAsync();
         void InitializeFpsControls();
         void SaveFpsSettings();
         void UpdateFpsInputs();

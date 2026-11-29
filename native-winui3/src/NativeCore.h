@@ -35,9 +35,18 @@ namespace gas
         std::wstring updatedAt;
     };
 
+    struct CompanionSettings
+    {
+        bool enabled{ false };
+        std::wstring executable;
+        std::wstring arguments;
+        std::wstring readyMarker;
+    };
+
     struct AppSettings
     {
         std::wstring manualGamePath;
+        CompanionSettings companion;
     };
 
     enum class CurrentMatchKind
@@ -103,6 +112,9 @@ namespace gas
         std::wstring ResolveGameExecutable();
         OperationResult SetManualGameExecutable(std::wstring const& path);
         OperationResult LaunchGame();
+        CompanionSettings GetCompanionSettings() const;
+        OperationResult SetCompanionSettings(CompanionSettings const& companion);
+        static OperationResult StartCompanion(CompanionSettings const& companion);
 
         bool IsGameRunning() const;
         static std::wstring ParseUid(RegistryValueBlob const& blob);

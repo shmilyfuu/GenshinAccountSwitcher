@@ -52,6 +52,7 @@
                             <MenuFlyoutItem x:Name="DeleteMenuItem" Text="删除所选账号" Click="OnDeleteClick" />
                             <MenuFlyoutSeparator />
                             <MenuFlyoutItem Text="指定原神路径" Click="OnSelectGamePathClick" />
+                            <MenuFlyoutItem x:Name="CompanionSettingsMenuItem" Text="第三方程序联动" Click="OnCompanionSettingsClick" />
                             <MenuFlyoutItem x:Name="RestoreMenuItem" Text="恢复上一次切换前状态" Click="OnRestoreClick" />
                             <MenuFlyoutSeparator />
                             <MenuFlyoutItem Text="打开数据目录" Click="OnOpenDataDirectoryClick" />

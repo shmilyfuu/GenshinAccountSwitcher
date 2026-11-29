@@ -578,10 +578,173 @@ namespace gas
         }
     }
 
+    CompanionSettings AppCore::GetCompanionSettings() const
+    {
+        return LoadSettings().companion;
+    }
+
+    OperationResult AppCore::SetCompanionSettings(CompanionSettings const& companion)
+    {
+        try
+        {
+            auto value = companion;
+            if (value.enabled)
+            {
+                fs::path exe(value.executable);
+                if (!exe.is_absolute() || !fs::is_regular_file(exe) ||
+                    _wcsicmp(exe.extension().c_str(), L".exe") != 0)
+                    return OperationResult::Fail(L"请选择有效的第三方程序 EXE。");
+            }
+            if (value.readyMarker.size() > 256)
+                return OperationResult::Fail(L"就绪标记最多支持 256 个字符。");
+            auto settings = LoadSettings();
+            settings.companion = std::move(value);
+            SaveSettings(settings);
+            return OperationResult::Ok(L"第三方联动设置已保存。");
+        }
+        catch (...)
+        {
+            return OperationResult::Fail(L"保存第三方联动设置失败。");
+        }
+    }
+
+    OperationResult AppCore::StartCompanion(CompanionSettings const& companion)
+    {
+        if (!companion.enabled) return OperationResult::Ok(L"");
+        try
+        {
+            fs::path exe(companion.executable);
+            if (!exe.is_absolute() || !fs::is_regular_file(exe) ||
+                _wcsicmp(exe.extension().c_str(), L".exe") != 0)
+                return OperationResult::Fail(L"第三方程序路径无效，请检查联动设置。");
+
+            auto working = exe.parent_path().wstring();
+            std::wstring command = L"\"" + exe.wstring() + L"\"";
+            if (!companion.arguments.empty()) command += L" " + companion.arguments;
+
+            const bool waitReady = !companion.readyMarker.empty();
+            STARTUPINFOEXW startup{};
+            startup.StartupInfo.cb = waitReady ? sizeof(startup) : sizeof(STARTUPINFOW);
+            winrt::handle output, input, reader;
+            std::vector<unsigned char> attributes;
+            struct AttributeGuard
+            {
+                PPROC_THREAD_ATTRIBUTE_LIST list{};
+                ~AttributeGuard() { if (list) DeleteProcThreadAttributeList(list); }
+            } attributeGuard;
+            struct TempGuard
+            {
+                wchar_t path[MAX_PATH + 1]{};
+                ~TempGuard() { if (path[0]) DeleteFileW(path); }
+            } temp;
+            if (waitReady)
+            {
+                // Keep the output writable for the child after the readiness check finishes.
+                wchar_t folder[MAX_PATH + 1]{};
+                const auto length = GetTempPathW(static_cast<DWORD>(std::size(folder)), folder);
+                if (!length || length >= std::size(folder) || !GetTempFileNameW(folder, L"GAS", 0, temp.path))
+                    return OperationResult::Fail(L"无法创建第三方程序的就绪检测文件。");
+                SECURITY_ATTRIBUTES inherit{ sizeof(inherit), nullptr, TRUE };
+                auto out = CreateFileW(temp.path, GENERIC_WRITE | DELETE,
+                    FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, &inherit,
+                    OPEN_EXISTING, FILE_ATTRIBUTE_TEMPORARY | FILE_FLAG_DELETE_ON_CLOSE, nullptr);
+                if (out == INVALID_HANDLE_VALUE) throw Win32Error("CreateFileW");
+                output.attach(out);
+                auto in = CreateFileW(L"NUL", GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE,
+                    &inherit, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+                if (in == INVALID_HANDLE_VALUE) throw Win32Error("CreateFileW");
+                input.attach(in);
+                auto read = CreateFileW(temp.path, GENERIC_READ,
+                    FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
+                    OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+                if (read == INVALID_HANDLE_VALUE) throw Win32Error("CreateFileW");
+                reader.attach(read);
+
+                SIZE_T size = 0;
+                InitializeProcThreadAttributeList(nullptr, 1, 0, &size);
+                if (!size) throw Win32Error("InitializeProcThreadAttributeList");
+                attributes.resize(size);
+                startup.lpAttributeList = reinterpret_cast<PPROC_THREAD_ATTRIBUTE_LIST>(attributes.data());
+                if (!InitializeProcThreadAttributeList(startup.lpAttributeList, 1, 0, &size))
+                    throw Win32Error("InitializeProcThreadAttributeList");
+                attributeGuard.list = startup.lpAttributeList;
+                HANDLE handles[]{ output.get(), input.get() };
+                if (!UpdateProcThreadAttribute(startup.lpAttributeList, 0, PROC_THREAD_ATTRIBUTE_HANDLE_LIST,
+                    handles, sizeof(handles), nullptr, nullptr))
+                    throw Win32Error("UpdateProcThreadAttribute");
+                startup.StartupInfo.dwFlags = STARTF_USESTDHANDLES;
+                startup.StartupInfo.hStdInput = input.get();
+                startup.StartupInfo.hStdOutput = output.get();
+                startup.StartupInfo.hStdError = output.get();
+
+                PROCESS_INFORMATION process{};
+                if (!CreateProcessW(exe.c_str(), command.data(), nullptr, nullptr, TRUE,
+                    EXTENDED_STARTUPINFO_PRESENT | CREATE_NO_WINDOW, nullptr, working.c_str(),
+                    &startup.StartupInfo, &process))
+                    return OperationResult::Fail(L"启动第三方程序失败（错误 " + std::to_wstring(GetLastError()) + L"）。");
+                winrt::handle child{ process.hProcess }, thread{ process.hThread };
+                output.close();
+                input.close();
+
+                const auto marker = winrt::to_string(winrt::hstring(companion.readyMarker));
+                const auto deadline = GetTickCount64() + 30000;
+                std::string tail;
+                char buffer[4096];
+                do
+                {
+                    DWORD count = 0;
+                    if (ReadFile(reader.get(), buffer, sizeof(buffer), &count, nullptr) && count)
+                    {
+                        tail.append(buffer, count);
+                        if (tail.find(marker) != std::string::npos)
+                            return OperationResult::Ok(L"第三方程序已就绪。");
+                        if (tail.size() > marker.size())
+                            tail.erase(0, tail.size() - marker.size());
+                    }
+                    if (WaitForSingleObject(child.get(), 0) == WAIT_OBJECT_0)
+                    {
+                        // Drain any final output before reporting an early exit.
+                        while (ReadFile(reader.get(), buffer, sizeof(buffer), &count, nullptr) && count)
+                        {
+                            tail.append(buffer, count);
+                            if (tail.find(marker) != std::string::npos)
+                                return OperationResult::Ok(L"第三方程序已就绪。");
+                            if (tail.size() > marker.size()) tail.erase(0, tail.size() - marker.size());
+                        }
+                        DWORD code = 0;
+                        GetExitCodeProcess(child.get(), &code);
+                        return OperationResult::Fail(L"第三方程序提前退出（退出码 " + std::to_wstring(code) + L"）。");
+                    }
+                    Sleep(25);
+                } while (GetTickCount64() < deadline);
+                TerminateProcess(child.get(), ERROR_TIMEOUT);
+                return OperationResult::Fail(L"等待第三方程序就绪超时（30 秒）。");
+            }
+
+            PROCESS_INFORMATION process{};
+            if (!CreateProcessW(exe.c_str(), command.data(), nullptr, nullptr, FALSE, 0,
+                nullptr, working.c_str(), &startup.StartupInfo, &process))
+                return OperationResult::Fail(L"启动第三方程序失败（错误 " + std::to_wstring(GetLastError()) + L"）。");
+            winrt::handle child{ process.hProcess }, thread{ process.hThread };
+            if (WaitForSingleObject(child.get(), 300) == WAIT_OBJECT_0)
+            {
+                DWORD code = 0;
+                if (GetExitCodeProcess(child.get(), &code) && code != 0)
+                    return OperationResult::Fail(L"第三方程序启动失败（退出码 " + std::to_wstring(code) + L"）。");
+            }
+            return OperationResult::Ok(L"第三方程序已启动。");
+        }
+        catch (...)
+        {
+            return OperationResult::Fail(L"启动第三方程序时发生异常。");
+        }
+    }
+
     OperationResult AppCore::LaunchGame()
     {
         try
         {
+            if (IsGameRunning()) return OperationResult::Fail(L"原神已经运行。");
             auto path = ResolveGameExecutable();
             if (path.empty()) return OperationResult::Fail(L"没有找到 YuanShen.exe，请先手动指定游戏路径。");
             fs::path exe(path);
@@ -759,6 +922,10 @@ namespace gas
             if (text.empty()) return settings;
             auto obj = winrt::Windows::Data::Json::JsonObject::Parse(winrt::hstring(text));
             settings.manualGamePath = obj.GetNamedString(L"manualGamePath", L"").c_str();
+            settings.companion.enabled = obj.GetNamedBoolean(L"companionEnabled", false);
+            settings.companion.executable = obj.GetNamedString(L"companionExecutable", L"").c_str();
+            settings.companion.arguments = obj.GetNamedString(L"companionArguments", L"").c_str();
+            settings.companion.readyMarker = obj.GetNamedString(L"companionReadyMarker", L"").c_str();
         }
         catch (...) {}
         return settings;
@@ -769,6 +936,10 @@ namespace gas
         using namespace winrt::Windows::Data::Json;
         JsonObject obj;
         obj.Insert(L"manualGamePath", JsonValue::CreateStringValue(winrt::hstring(settings.manualGamePath)));
+        obj.Insert(L"companionEnabled", JsonValue::CreateBooleanValue(settings.companion.enabled));
+        obj.Insert(L"companionExecutable", JsonValue::CreateStringValue(winrt::hstring(settings.companion.executable)));
+        obj.Insert(L"companionArguments", JsonValue::CreateStringValue(winrt::hstring(settings.companion.arguments)));
+        obj.Insert(L"companionReadyMarker", JsonValue::CreateStringValue(winrt::hstring(settings.companion.readyMarker)));
         AtomicWriteTextUtf8(m_settingsFile, obj.Stringify().c_str());
     }
 

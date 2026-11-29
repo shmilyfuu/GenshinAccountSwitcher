@@ -3,7 +3,7 @@ name: Build FPS Integration Preview
 on:
   workflow_dispatch:
   push:
-    branches: [ feature/fps-integration ]
+    branches: [ feature/fps-integration, feature/third-party-launch ]
     paths:
       - 'native-winui3/src/**'
       - 'fps-worker/**'

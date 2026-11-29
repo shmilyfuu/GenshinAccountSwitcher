@@ -441,6 +441,7 @@ namespace winrt::GenshinAccountSwitcher::implementation
 
         SwitchButton().IsEnabled(selected && allowed);
         SwitchLaunchButton().IsEnabled(allowed);
+        CompanionSettingsMenuItem().IsEnabled(m_initialized && !m_operationBusy && !m_launchPending);
         UpdateMenuItem().IsEnabled(selected && allowed);
         RenameMenuItem().IsEnabled(selected && !m_operationBusy && !m_settlementRunning);
         DeleteMenuItem().IsEnabled(selected && !m_operationBusy && !m_settlementRunning);
@@ -643,32 +644,72 @@ namespace winrt::GenshinAccountSwitcher::implementation
         LaunchGameFromUi();
     }
 
-    void MainWindow::LaunchGameFromUi()
+    fire_and_forget MainWindow::LaunchGameFromUi()
     {
-        if (!m_initialized || IsInteractionBlocked()) return;
-        m_launchPending = true;
-        m_launchPendingDeadline = GetTickCount64() + 20000;
+        auto lifetime = get_strong();
+        if (!m_initialized || IsInteractionBlocked()) co_return;
+        m_operationBusy = true;
         UpdateButtonStates();
+        struct BusyGuard
+        {
+            MainWindow* window;
+            ~BusyGuard() { window->m_operationBusy = false; window->UpdateButtonStates(); }
+        } busy{ this };
+        co_await LaunchConfiguredGameAsync();
+    }
+
+    winrt::Windows::Foundation::IAsyncOperation<bool> MainWindow::LaunchConfiguredGameAsync()
+    {
+        auto lifetime = get_strong();
+        std::wstring failure;
         try
         {
-            EnsureFpsWorkerRunning();
-            auto launch = m_core.LaunchGame();
-            if (!launch.success)
+            if (m_core.ResolveGameExecutable().empty())
             {
-                m_launchPending = false;
                 if (m_trayHidden) RestoreFromTray();
-                ShowMessage(L"启动失败", launch.message);
+                co_await ShowMessageAsync(L"启动失败", L"没有找到 YuanShen.exe，请先手动指定游戏路径。");
+                co_return false;
             }
-            else
+            auto companion = m_core.GetCompanionSettings();
+            if (companion.enabled)
+            {
+                SetStatus(L"正在启动第三方程序…");
+                winrt::apartment_context ui;
+                co_await winrt::resume_background();
+                auto result = gas::AppCore::StartCompanion(companion);
+                co_await ui;
+                if (!result.success)
+                {
+                    if (m_trayHidden) RestoreFromTray();
+                    if (!(co_await ConfirmAsync(L"第三方程序启动失败",
+                        result.message + L"\n\n是否继续直接启动原神？", L"继续启动")))
+                    {
+                        SetStatus(L"已取消游戏启动。");
+                        co_return false;
+                    }
+                }
+            }
+            EnsureFpsWorkerRunning();
+            m_launchPending = true;
+            m_launchPendingDeadline = GetTickCount64() + 20000;
+            UpdateButtonStates();
+            auto launch = m_core.LaunchGame();
+            if (launch.success)
+            {
                 SetStatus(L"已发出游戏启动请求，正在等待游戏进程…");
+                co_return true;
+            }
+            failure = launch.message;
         }
         catch (...)
         {
-            m_launchPending = false;
-            if (m_trayHidden) RestoreFromTray();
-            ShowMessage(L"启动失败", L"启动原神时发生异常。");
+            failure = L"启动原神时发生异常。";
         }
+        m_launchPending = false;
+        if (m_trayHidden) RestoreFromTray();
         UpdateButtonStates();
+        co_await ShowMessageAsync(L"启动失败", failure);
+        co_return false;
     }
     void MainWindow::OnRestoreClick(IInspectable const&, RoutedEventArgs const&) { RestoreAsync(); }
 
@@ -939,11 +980,7 @@ namespace winrt::GenshinAccountSwitcher::implementation
             co_return;
         }
 
-        EnsureFpsWorkerRunning();
-        auto launch = m_core.LaunchGame();
-        if (!launch.success)
-            co_await ShowMessageAsync(L"启动失败", launch.message);
-        else
+        if (co_await LaunchConfiguredGameAsync())
             SetStatus(L"已切换并启动“" + account.name + L"”。");
     }
 
@@ -967,6 +1004,86 @@ namespace winrt::GenshinAccountSwitcher::implementation
         auto result = m_core.SetManualGameExecutable(path);
         SetStatus(result.success ? L"原神路径已保存。" : result.message);
         if (!result.success) ShowMessage(L"路径无效", result.message);
+    }
+
+    void MainWindow::OnCompanionSettingsClick(IInspectable const&, RoutedEventArgs const&)
+    {
+        EditCompanionSettingsAsync();
+    }
+
+    fire_and_forget MainWindow::EditCompanionSettingsAsync()
+    {
+        auto lifetime = get_strong();
+        if (!m_initialized || m_operationBusy || m_launchPending) co_return;
+        auto current = m_core.GetCompanionSettings();
+        StackPanel panel;
+        panel.Spacing(10);
+
+        ToggleSwitch enabled;
+        enabled.Header(box_value(L"启动游戏时联动第三方程序"));
+        enabled.IsOn(current.enabled);
+        panel.Children().Append(enabled);
+
+        TextBox path;
+        path.Header(box_value(L"程序路径"));
+        path.Text(H(current.executable));
+        path.PlaceholderText(L"选择第三方程序 EXE");
+        panel.Children().Append(path);
+
+        Button browse;
+        browse.Content(box_value(L"浏览…"));
+        browse.Click([this, path](auto const&, auto const&)
+        {
+            wchar_t fileBuffer[32768]{};
+            static wchar_t filter[] = L"可执行文件 (*.exe)\0*.exe\0\0";
+            OPENFILENAMEW picker{};
+            picker.lStructSize = sizeof(picker);
+            picker.hwndOwner = WindowHandle();
+            picker.lpstrFilter = filter;
+            picker.lpstrFile = fileBuffer;
+            picker.nMaxFile = static_cast<DWORD>(std::size(fileBuffer));
+            picker.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_EXPLORER | OFN_NOCHANGEDIR;
+            if (GetOpenFileNameW(&picker)) path.Text(fileBuffer);
+        });
+        panel.Children().Append(browse);
+
+        TextBox arguments;
+        arguments.Header(box_value(L"启动参数"));
+        arguments.Text(H(current.arguments));
+        panel.Children().Append(arguments);
+
+        TextBlock working;
+        working.Text(L"工作目录：自动使用程序所在目录");
+        working.TextWrapping(TextWrapping::Wrap);
+        panel.Children().Append(working);
+
+        TextBox marker;
+        marker.Header(box_value(L"就绪标记（选填）"));
+        marker.Text(H(current.readyMarker));
+        marker.PlaceholderText(L"留空时启动程序后直接继续");
+        marker.MaxLength(256);
+        panel.Children().Append(marker);
+
+        ContentDialog dialog;
+        dialog.XamlRoot(RootGrid().XamlRoot());
+        dialog.Title(box_value(L"第三方程序联动"));
+        ScrollViewer scroll;
+        scroll.VerticalScrollBarVisibility(ScrollBarVisibility::Auto);
+        scroll.Content(panel);
+        dialog.Content(scroll);
+        dialog.PrimaryButtonText(L"保存");
+        dialog.CloseButtonText(L"取消");
+        dialog.DefaultButton(ContentDialogButton::Primary);
+        if (co_await dialog.ShowAsync() != ContentDialogResult::Primary) co_return;
+
+        gas::CompanionSettings settings;
+        settings.enabled = enabled.IsOn();
+        settings.executable = Trim(std::wstring(path.Text().c_str()));
+        settings.arguments = arguments.Text().c_str();
+        settings.readyMarker = Trim(std::wstring(marker.Text().c_str()));
+        auto result = m_core.SetCompanionSettings(settings);
+        if (result.success) SetStatus(result.message);
+        else co_await ShowMessageAsync(L"保存失败", result.message);
     }
 
     void MainWindow::OnOpenDataDirectoryClick(IInspectable const&, RoutedEventArgs const&)
