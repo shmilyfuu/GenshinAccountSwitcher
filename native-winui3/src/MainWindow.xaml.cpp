@@ -688,7 +688,8 @@ namespace winrt::GenshinAccountSwitcher::implementation
                 if (!m_core.LocalReShadeInstalled())
                 {
                     if (m_trayHidden) RestoreFromTray();
-                    co_await ShowMessageAsync(L"ReShade 框架不完整", L"请在管理 ReShade 中打开框架目录，补全文件或关闭本地 ReShade 后重试。");
+                    co_await ShowMessageAsync(L"ReShade 框架不完整", L"框架目录：\n" + m_core.LocalReShadeDirectory().wstring() +
+                        L"\n\n缺少文件：\n" + m_core.LocalReShadeMissingFiles());
                     co_return false;
                 }
                 companions.push_back(std::move(local));
@@ -1054,11 +1055,12 @@ namespace winrt::GenshinAccountSwitcher::implementation
             GamePathText().Text(H(path.empty() ? std::wstring{} : std::filesystem::path(path).parent_path().wstring()));
             GamePathStatus().Text(path.empty() ? L"尚未识别游戏" : L"已识别 YuanShen.exe");
 
-            m_localReShadeInstalled = m_core.LocalReShadeInstalled();
+            const auto missing = m_core.LocalReShadeMissingFiles();
+            m_localReShadeInstalled = missing.empty();
             ReShadeToggle().IsOn(m_core.LocalReShadeEnabled());
             auto version = m_localReShadeInstalled ? m_core.LocalReShadeVersion() : std::wstring{};
             if (!m_localReShadeInstalled)
-                ReShadeVersionText().Text(L"OpenHoYoShade · 框架未安装或文件不完整");
+                ReShadeVersionText().Text(H(L"OpenHoYoShade · 缺少文件：\n" + missing));
             else
                 ReShadeVersionText().Text(H(version.empty() ? L"OpenHoYoShade · 框架已安装" :
                     L"OpenHoYoShade · ReShade " + version));

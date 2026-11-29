@@ -117,6 +117,7 @@ namespace gas
         CompanionSettings GetCompanionSettings() const;
         std::filesystem::path LocalReShadeDirectory() const;
         bool LocalReShadeInstalled() const;
+        std::wstring LocalReShadeMissingFiles() const;
         bool LocalReShadeEnabled() const;
         std::wstring LocalReShadeVersion() const;
         OperationResult SetLocalReShadeEnabled(bool enabled);

@@ -605,14 +605,26 @@ namespace gas
         return m_baseDirectory / L"OpenHoYoShade";
     }
 
-    bool AppCore::LocalReShadeInstalled() const
+    std::wstring AppCore::LocalReShadeMissingFiles() const
     {
         const auto root = LocalReShadeDirectory();
-        std::error_code ec;
+        std::wstring missing;
         for (auto file : { L"inject.exe", L"ReShade64.dll", L"LauncherResource\\INIBuild.exe",
-            L"LauncherResource\\Sample.ini", L"LauncherResource\\FileList.txt" })
-            if (!fs::is_regular_file(root / file, ec) || ec) return false;
-        return true;
+            L"LauncherResource\\AddonWhitelist.txt" })
+        {
+            std::error_code ec;
+            if (!fs::is_regular_file(root / file, ec) || ec)
+            {
+                if (!missing.empty()) missing += L"\n";
+                missing += file;
+            }
+        }
+        return missing;
+    }
+
+    bool AppCore::LocalReShadeInstalled() const
+    {
+        return LocalReShadeMissingFiles().empty();
     }
 
     bool AppCore::LocalReShadeEnabled() const
@@ -645,8 +657,12 @@ namespace gas
     {
         try
         {
-            if (enabled && !LocalReShadeInstalled())
-                return OperationResult::Fail(L"请先将完整的 OpenHoYoShade 框架放入本地框架目录。");
+            if (enabled)
+            {
+                const auto missing = LocalReShadeMissingFiles();
+                if (!missing.empty())
+                    return OperationResult::Fail(L"框架目录：\n" + LocalReShadeDirectory().wstring() + L"\n\n缺少文件：\n" + missing);
+            }
             auto settings = LoadSettings();
             settings.localReShadeEnabled = enabled;
             SaveSettings(settings);
