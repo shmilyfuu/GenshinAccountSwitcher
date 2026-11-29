@@ -6,7 +6,7 @@
 
 ## 界面预览
 
-![原神账号管理界面](docs/screenshot.png)
+![原神账号管理界面](docs/screenshot.png?v=2)
 
 ## 功能
 
