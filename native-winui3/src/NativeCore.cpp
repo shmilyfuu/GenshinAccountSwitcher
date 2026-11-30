@@ -783,7 +783,7 @@ namespace gas
                 std::vector<fs::path>{L"inject.exe",L"ReShade64.dll",L"LauncherResource\\INIBuild.exe",
                     L"LauncherResource\\AddonWhitelist.txt",L"LICENSE",L"ReShade_LICENSE"};
             for(auto const& item:required)
-                if(!fs::is_regular_file(extracted/item)||!fs::file_size(extracted/item))
+                if(!fs::is_regular_file(extracted/item))
                     throw std::runtime_error("component-package-layout");
             if(!fps)
             {

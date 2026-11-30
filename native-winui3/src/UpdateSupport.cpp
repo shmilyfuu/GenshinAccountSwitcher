@@ -321,6 +321,7 @@ namespace gas::updates
             auto files=PackageFiles(extracted);
             std::vector<std::pair<fs::path,fs::path>> replaced;
             std::vector<fs::path> added;
+            replaced.reserve(files.size());added.reserve(files.size());
             try
             {
                 size_t done=0;
@@ -333,8 +334,8 @@ namespace gas::updates
                     {
                         if(!fs::is_regular_file(dst))throw std::runtime_error("update-target");
                         auto old=backup/rel;fs::create_directories(old.parent_path());
-                        fs::rename(dst,old);
                         replaced.emplace_back(dst,old);
+                        fs::rename(dst,old);
                     }
                     else added.push_back(dst);
                     fs::create_directories(dst.parent_path());
@@ -349,6 +350,7 @@ namespace gas::updates
                 for(auto const& p:added){fs::remove(p,ec);if(ec)failed=true;}
                 for(auto i=replaced.rbegin();i!=replaced.rend();++i)
                 {
+                    if(!fs::exists(i->second,ec)){if(ec)failed=true;continue;}
                     fs::remove(i->first,ec);if(ec){failed=true;continue;}
                     fs::rename(i->second,i->first,ec);if(ec)failed=true;
                 }
@@ -522,6 +524,7 @@ namespace gas::updates
             bar.Value(100);status.Text(L"安装完成，正在重新启动…");
             try{Launch(root/L"GenshinAccountSwitcher.exe",{});}
             catch(...){status.Text(L"安装完成，请手动启动原神账号管理器。");close.IsEnabled(true);co_return;}
+            close.IsEnabled(true);
             winrt::Microsoft::UI::Xaml::Application::Current().Exit();
         }
         else
@@ -547,6 +550,7 @@ namespace gas::updates
         close.Click([](auto const&,auto const&){Application::Current().Exit();});
         panel.Children().Append(title);panel.Children().Append(status);panel.Children().Append(bar);panel.Children().Append(close);
         window.Content(panel);
+        window.AppWindow().Closing([close](auto const&, auto const& args){ if(!close.IsEnabled()) args.Cancel(true); });
         HWND hwnd{};window.as<::IWindowNative>()->get_WindowHandle(&hwnd);
         if(hwnd)
         {

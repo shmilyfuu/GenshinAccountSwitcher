@@ -434,7 +434,7 @@ namespace winrt::GenshinAccountSwitcher::implementation
     bool MainWindow::IsInteractionBlocked() const
     {
         return m_settlementRunning || m_settlementFailed || m_operationBusy ||
-            m_launchPending || m_reShadeStarting || m_core.IsGameRunning();
+            m_launchPending || m_reShadeStarting || !m_componentsChecked || m_core.IsGameRunning();
     }
 
     void MainWindow::UpdateButtonStates()
@@ -449,7 +449,6 @@ namespace winrt::GenshinAccountSwitcher::implementation
         ReShadeToggle().IsEnabled(allowed && (m_localReShadeInstalled || ReShadeToggle().IsOn()));
         ReShadeAutoWaitToggle().IsEnabled(allowed && m_reShadeEnabled && m_localReShadeInstalled);
         ReShadeManageButton().IsEnabled(m_initialized);
-        FpsDownloadButton().IsEnabled(allowed);
         ReShadeDownloadButton().IsEnabled(allowed && !m_updateChecking);
         FpsDownloadButton().IsEnabled(allowed && !m_updateChecking);
         ReShadeUpdateButton().IsEnabled(allowed && !m_updateChecking && ShadeUpdateAvailable());
@@ -1409,6 +1408,7 @@ namespace winrt::GenshinAccountSwitcher::implementation
         m_updateChecking=false;
         ComponentProgress().Visibility(Visibility::Collapsed);
         if(appOk)m_managerLatest=std::move(app);
+        else m_managerLatest.reset();
         if(shadeOk)m_shadeLatest=std::move(shade);
         else m_shadeLatest.reset();
         if(m_shadeLatest)
