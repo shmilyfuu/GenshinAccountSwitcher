@@ -1,0 +1,563 @@
+#include "pch.h"
+#include "UpdateSupport.h"
+#include "NativeCore.h"
+#include <winhttp.h>
+#include <wincrypt.h>
+#include <shellapi.h>
+#include <tlhelp32.h>
+#include <microsoft.ui.xaml.window.h>
+#include <algorithm>
+#include <array>
+#include <fstream>
+#include <regex>
+#include <tuple>
+#include <stdexcept>
+#include <sstream>
+#include <cwctype>
+
+#pragma comment(lib, "Winhttp.lib")
+#pragma comment(lib, "Advapi32.lib")
+#pragma comment(lib, "Shell32.lib")
+
+namespace fs = std::filesystem;
+using namespace winrt::Windows::Data::Json;
+namespace gas::updates
+{
+    namespace
+    {
+        struct Internet
+        {
+            HINTERNET h{};
+            explicit Internet(HINTERNET value):h(value) { if (!h) throw std::runtime_error("network-open"); }
+            ~Internet(){ if(h) WinHttpCloseHandle(h); }
+            Internet(Internet const&)=delete;
+            Internet& operator=(Internet const&)=delete;
+        };
+
+        using Version = std::tuple<unsigned long,unsigned long,unsigned long,int,unsigned long>;
+        std::optional<Version> ParseVersion(std::wstring const& tag)
+        {
+            static const std::wregex pattern(LR"([vV]([0-9]{1,6})\.([0-9]{1,6})\.([0-9]{1,6})(?:-(test|[Bb]eta)\.([0-9]{1,6}))?)");
+            std::wsmatch m;
+            if (!std::regex_match(tag,m,pattern)) return {};
+            return Version{std::stoul(m[1]),std::stoul(m[2]),std::stoul(m[3]),m[4].matched?0:1,m[5].matched?std::stoul(m[5]):0};
+        }
+
+        bool TestTag(std::wstring const& tag){ return tag.find(L"-test.")!=std::wstring::npos; }
+        std::wstring W(winrt::hstring const& h){return h.c_str();}
+        bool HashValid(std::wstring const& s){return s.size()==64 && s.find_first_not_of(L"0123456789abcdef")==std::wstring::npos;}
+        std::wstring Lower(std::wstring s){for(auto& c:s)c=static_cast<wchar_t>(std::towlower(c));return s;}
+
+        std::wstring Repo(Kind kind,bool mirror)
+        {
+            if(kind==Kind::Shade) return mirror?L"shmilyfuu/openhoyoshade-mirror":L"DuolaD/HoYoShade";
+            return L"shmilyfuu/GenshinAccountSwitcher";
+        }
+
+        std::wstring Api(Kind kind,bool mirror)
+        {
+            return (mirror?L"https://gitee.com/api/v5/repos/":L"https://api.github.com/repos/")+Repo(kind,mirror);
+        }
+
+        std::wstring Name(Kind kind,std::wstring const& tag)
+        {
+            if(kind==Kind::Shade)return L"OpenHoYoShade-"+tag+L".zip";
+            if(kind==Kind::Fps)return L"fps-worker.zip";
+            return L"GenshinAccountSwitcher-Windows-x64.zip";
+        }
+
+        bool AllowedAsset(std::wstring const& url,bool mirror)
+        {
+            if(!mirror)return url.starts_with(L"https://github.com/");
+            return url.starts_with(L"https://gitee.com/")||url.starts_with(L"https://giteeusercontent.com/")||
+                url.starts_with(L"https://gitee.com.cn/");
+        }
+
+        void ReadUrl(std::wstring const& url,size_t limit,ULONGLONG timeout,
+                     std::function<void(char const*,DWORD)> const& write,Progress const& progress={},std::wstring const& status={})
+        {
+            if(!url.starts_with(L"https://"))throw std::runtime_error("https-required");
+            URL_COMPONENTSW parts{};
+            parts.dwStructSize=sizeof(parts);
+            parts.dwHostNameLength=parts.dwUrlPathLength=parts.dwExtraInfoLength=static_cast<DWORD>(-1);
+            if(!WinHttpCrackUrl(url.c_str(),0,0,&parts)||parts.nScheme!=INTERNET_SCHEME_HTTPS)
+                throw std::runtime_error("invalid-url");
+            const std::wstring host(parts.lpszHostName,parts.dwHostNameLength);
+            std::wstring path(parts.lpszUrlPath,parts.dwUrlPathLength);
+            if(parts.dwExtraInfoLength)path.append(parts.lpszExtraInfo,parts.dwExtraInfoLength);
+            Internet session(WinHttpOpen(L"GenshinAccountSwitcher/1.2",WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
+                                         WINHTTP_NO_PROXY_NAME,WINHTTP_NO_PROXY_BYPASS,0));
+            WinHttpSetTimeouts(session.h,5000,5000,8000,8000);
+            DWORD redirect=WINHTTP_OPTION_REDIRECT_POLICY_DISALLOW_HTTPS_TO_HTTP;
+            WinHttpSetOption(session.h,WINHTTP_OPTION_REDIRECT_POLICY,&redirect,sizeof(redirect));
+            Internet connection(WinHttpConnect(session.h,host.c_str(),parts.nPort,0));
+            Internet request(WinHttpOpenRequest(connection.h,L"GET",path.c_str(),nullptr,WINHTTP_NO_REFERER,
+                                              WINHTTP_DEFAULT_ACCEPT_TYPES,WINHTTP_FLAG_SECURE));
+            if(!WinHttpSendRequest(request.h,WINHTTP_NO_ADDITIONAL_HEADERS,0,WINHTTP_NO_REQUEST_DATA,0,0,0)||
+               !WinHttpReceiveResponse(request.h,nullptr))throw std::runtime_error("network-response");
+            DWORD code{},len=sizeof(code);
+            if(!WinHttpQueryHeaders(request.h,WINHTTP_QUERY_STATUS_CODE|WINHTTP_QUERY_FLAG_NUMBER,
+                WINHTTP_HEADER_NAME_BY_INDEX,&code,&len,WINHTTP_NO_HEADER_INDEX)||code!=200)
+                throw std::runtime_error("http-"+std::to_string(code));
+            DWORD total{};len=sizeof(total);
+            if(!WinHttpQueryHeaders(request.h,WINHTTP_QUERY_CONTENT_LENGTH|WINHTTP_QUERY_FLAG_NUMBER,
+                WINHTTP_HEADER_NAME_BY_INDEX,&total,&len,WINHTTP_NO_HEADER_INDEX))total=0;
+            if(total>limit)throw std::runtime_error("download-limit");
+            std::array<char,65536> buffer{};
+            size_t done=0;
+            const auto deadline=GetTickCount64()+timeout;
+            ULONGLONG last=0;
+            while(true)
+            {
+                if(GetTickCount64()>deadline)throw std::runtime_error("download-timeout");
+                DWORD got=0;
+                if(!WinHttpReadData(request.h,buffer.data(),static_cast<DWORD>(buffer.size()),&got))throw std::runtime_error("download-read");
+                if(!got)break;
+                done+=got;
+                if(done>limit)throw std::runtime_error("download-limit");
+                write(buffer.data(),got);
+                if(progress&&(GetTickCount64()-last>=150))
+                {
+                    last=GetTickCount64();
+                    auto detail=status+L" · "+std::to_wstring(done/1024)+L" KB";
+                    if(total)detail+=L" / "+std::to_wstring(total/1024)+L" KB";
+                    progress(detail,total?std::min(1.0,double(done)/double(total)):-1);
+                }
+            }
+            if(!done||(total&&done!=total))throw std::runtime_error("download-incomplete");
+            if(progress)progress(status,1);
+        }
+
+        std::string Text(std::wstring const& url,size_t limit=4*1024*1024)
+        {
+            std::string data;
+            ReadUrl(url,limit,25000,[&](char const* p,DWORD n){data.append(p,n);});
+            return data;
+        }
+
+        std::wstring Checksum(std::wstring const& url)
+        {
+            auto data=Text(url,65536);
+            if(data.starts_with("\xEF\xBB\xBF"))data.erase(0,3);
+            std::istringstream stream(data);
+            std::string hash;
+            stream>>hash;
+            auto value=Lower(W(winrt::to_hstring(hash)));
+            if(!HashValid(value))throw std::runtime_error("checksum-format");
+            return value;
+        }
+
+        std::optional<Package> FromRelease(JsonObject const& release,Kind kind,bool mirror,bool allowTest,
+                                           std::wstring const& exact)
+        {
+            auto tag=W(release.GetNamedString(L"tag_name",L""));
+            if(!ParseVersion(tag)||release.GetNamedBoolean(L"draft",false)||(!exact.empty()&&tag!=exact))
+                return {};
+            if(kind!=Kind::Shade&&!allowTest&&(TestTag(tag)||release.GetNamedBoolean(L"prerelease",false)))return {};
+            if(kind==Kind::Shade&&TestTag(tag))return {};
+            auto name=Name(kind,tag);
+            auto assets=release.GetNamedArray(mirror?L"attach_files":L"assets",JsonArray{});
+            if(mirror&&assets.Size()==0)
+            {
+                const auto id=static_cast<unsigned long long>(release.GetNamedNumber(L"id",0));
+                if(!id)return {};
+                assets=JsonArray::Parse(winrt::to_hstring(Text(Api(kind,true)+L"/releases/"+std::to_wstring(id)+L"/attach_files")));
+            }
+            Package p{kind,tag,name,L"",L"",L"",mirror};
+            for(auto const& item:assets)
+            {
+                auto a=item.GetObject();
+                const auto n=W(a.GetNamedString(L"name",L""));
+                if(n!=name&&n!=name+L".sha256")continue;
+                auto url=W(a.GetNamedString(L"browser_download_url",L""));
+                if(url.empty())url=W(a.GetNamedString(L"browserDownloadUrl",L""));
+                if(!AllowedAsset(url,mirror))continue;
+                if(n==name)
+                {
+                    p.url=url;
+                    const auto raw=Lower(W(a.GetNamedString(L"digest",L"")));
+                    if(raw.starts_with(L"sha256:")&&HashValid(raw.substr(7)))p.digest=raw.substr(7);
+                }
+                else p.checksumUrl=url;
+            }
+            if(p.url.empty()||p.checksumUrl.empty())return {};
+            return p;
+        }
+
+        std::optional<Package> Source(Kind kind,bool mirror,std::wstring const& exact,bool allowTest)
+        {
+            auto base=Api(kind,mirror)+L"/releases";
+            if(!exact.empty())
+            {
+                if(!ParseVersion(exact))throw std::runtime_error("invalid-release-tag");
+                auto value=JsonValue::Parse(winrt::to_hstring(Text(base+L"/tags/"+exact)));
+                if(value.ValueType()!=JsonValueType::Object)return {};
+                return FromRelease(value.GetObject(),kind,mirror,allowTest,exact);
+            }
+            auto array=JsonArray::Parse(winrt::to_hstring(Text(base+L"?per_page=100")));
+            // Sort metadata first, so a Gitee attachment query is made only for the newest eligible releases.
+            std::vector<std::pair<Version,JsonObject>> ordered;
+            for(auto const& item:array)
+            {
+                auto r=item.GetObject();
+                auto tag=W(r.GetNamedString(L"tag_name",L""));
+                if(auto v=ParseVersion(tag))
+                {
+                    if(r.GetNamedBoolean(L"draft",false))continue;
+                    if(kind!=Kind::Shade&&!allowTest&&(TestTag(tag)||r.GetNamedBoolean(L"prerelease",false)))continue;
+                    if(kind==Kind::Shade&&TestTag(tag))continue;
+                    ordered.emplace_back(*v,r);
+                }
+            }
+            std::sort(ordered.begin(),ordered.end(),[](auto const& a,auto const& b){return a.first>b.first;});
+            for(auto const& [v,r]:ordered)
+                if(auto p=FromRelease(r,kind,mirror,allowTest,{}))return p;
+            return {};
+        }
+
+        std::wstring Platform(bool mirror){return mirror?L"Gitee":L"GitHub";}
+        void DownloadOne(Package const& p,fs::path const& archive,Progress const& progress,std::wstring const& requiredHash)
+        {
+            progress(L"正在获取校验文件 · "+Platform(p.mirror),-1);
+            auto expected=Checksum(p.checksumUrl);
+            if((!p.digest.empty()&&p.digest!=expected)||(!requiredHash.empty()&&requiredHash!=expected))
+                throw std::runtime_error("checksum-source-mismatch");
+            progress(L"正在下载 "+p.name+L" · "+Platform(p.mirror),0);
+            {
+                std::ofstream output(archive,std::ios::binary|std::ios::trunc);
+                if(!output)throw std::runtime_error("download-open");
+                ReadUrl(p.url,512ull*1024*1024,600000,[&](char const* bytes,DWORD count){
+                    output.write(bytes,count);
+                    if(!output)throw std::runtime_error("download-write");
+                },progress,L"正在下载 · "+Platform(p.mirror));
+                output.flush();
+                if(!output)throw std::runtime_error("download-write");
+            }
+            progress(L"正在校验 SHA-256…",-1);
+            if(Sha256(archive)!=expected)throw std::runtime_error("checksum-mismatch");
+        }
+
+        std::wstring ModulePath()
+        {
+            std::wstring result(32768,L'\0');
+            DWORD n=GetModuleFileNameW(nullptr,result.data(),static_cast<DWORD>(result.size()));
+            if(!n||n>=result.size())throw std::runtime_error("module-path");
+            result.resize(n);
+            return result;
+        }
+
+        std::vector<std::wstring> Arguments()
+        {
+            int count{};
+            auto args=CommandLineToArgvW(GetCommandLineW(),&count);
+            if(!args)return {};
+            std::vector<std::wstring> result;
+            for(int i=0;i<count;++i)result.emplace_back(args[i]);
+            LocalFree(args);
+            return result;
+        }
+
+        bool GameRunning()
+        {
+            HANDLE raw=CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS,0);
+            if(raw==INVALID_HANDLE_VALUE)return true;
+            winrt::handle snap{raw};
+            PROCESSENTRY32W e{};e.dwSize=sizeof(e);
+            if(!Process32FirstW(raw,&e))return true;
+            do{if(_wcsicmp(e.szExeFile,L"YuanShen.exe")==0)return true;}
+            while(Process32NextW(raw,&e));
+            return GetLastError()!=ERROR_NO_MORE_FILES;
+        }
+
+        void WaitForExit(DWORD pid)
+        {
+            if(!pid)return;
+            HANDLE p=OpenProcess(SYNCHRONIZE,FALSE,pid);
+            if(!p)
+            {
+                if(GetLastError()==ERROR_INVALID_PARAMETER)return;
+                throw std::runtime_error("update-process-access");
+            }
+            winrt::handle handle{p};
+            if(WaitForSingleObject(p,60000)!=WAIT_OBJECT_0)throw std::runtime_error("update-process-timeout");
+        }
+
+        void Launch(fs::path const& exe,std::wstring args)
+        {
+            std::wstring command=L"\""+exe.wstring()+L"\""+(args.empty()?L"":L" "+args);
+            STARTUPINFOW si{};si.cb=sizeof(si);
+            PROCESS_INFORMATION pi{};
+            if(!CreateProcessW(exe.c_str(),command.data(),nullptr,nullptr,FALSE,0,nullptr,
+                exe.parent_path().c_str(),&si,&pi))throw std::runtime_error("update-launch");
+            CloseHandle(pi.hThread);CloseHandle(pi.hProcess);
+        }
+
+        std::vector<fs::path> PackageFiles(fs::path const& dir)
+        {
+            std::vector<fs::path> files;
+            for(auto const& e:fs::recursive_directory_iterator(dir))
+            {
+                RejectReparsePath(e.path());
+                if(e.is_directory())continue;
+                if(!e.is_regular_file())throw std::runtime_error("update-file-type");
+                auto rel=e.path().lexically_relative(dir);
+                if(rel.empty()||rel.is_absolute())throw std::runtime_error("update-path");
+                auto first=Lower(rel.begin()->wstring());
+                if(first==L"data"||first==L"openhoyoshade"||first.starts_with(L".app-update-")||
+                   first.starts_with(L".component-"))throw std::runtime_error("update-protected-path");
+                files.push_back(rel);
+            }
+            for(auto name:{L"GenshinAccountSwitcher.exe",L"resources.pri",L"fps-worker\\GenshinFpsWorker.exe",
+                           L"fps-worker\\UnlockerStub.dll",L"components\\fps-worker.zip",L"components\\fps-worker.zip.sha256"})
+                if(!fs::is_regular_file(dir/name))throw std::runtime_error("update-package-layout");
+            return files;
+        }
+
+        // Apply only verified package files. The user directories are never included in this transaction.
+        void ApplyFiles(fs::path const& stage,fs::path const& root,Progress const& progress)
+        {
+            auto extracted=stage/L"extracted";
+            auto backup=stage/L"backup";
+            auto files=PackageFiles(extracted);
+            std::vector<std::pair<fs::path,fs::path>> replaced;
+            std::vector<fs::path> added;
+            try
+            {
+                size_t done=0;
+                for(auto const& rel:files)
+                {
+                    if(GameRunning())throw std::runtime_error("update-game-running");
+                    auto dst=root/rel;
+                    RejectReparsePath(dst);
+                    if(fs::exists(dst))
+                    {
+                        if(!fs::is_regular_file(dst))throw std::runtime_error("update-target");
+                        auto old=backup/rel;fs::create_directories(old.parent_path());
+                        fs::rename(dst,old);
+                        replaced.emplace_back(dst,old);
+                    }
+                    else added.push_back(dst);
+                    fs::create_directories(dst.parent_path());
+                    fs::copy_file(extracted/rel,dst);
+                    progress(L"正在安装程序文件 · "+std::to_wstring(++done)+L" / "+std::to_wstring(files.size()),
+                             double(done)/double(files.size()));
+                }
+            }
+            catch(...)
+            {
+                bool failed=false;std::error_code ec;
+                for(auto const& p:added){fs::remove(p,ec);if(ec)failed=true;}
+                for(auto i=replaced.rbegin();i!=replaced.rend();++i)
+                {
+                    fs::remove(i->first,ec);if(ec){failed=true;continue;}
+                    fs::rename(i->second,i->first,ec);if(ec)failed=true;
+                }
+                if(failed)throw std::runtime_error("update-rollback-failed");
+                throw;
+            }
+        }
+    }
+
+    int CompareVersions(std::wstring const& left,std::wstring const& right)
+    {
+        auto a=ParseVersion(left),b=ParseVersion(right);
+        if(!a||!b)throw std::runtime_error("invalid-version");
+        return *a<*b?-1:*a>*b?1:0;
+    }
+
+    std::optional<Package> FindPackage(Kind kind,std::wstring const& exactTag,bool allowTest)
+    {
+        bool success=false;
+        for(bool mirror:{false,true})
+        {
+            try{auto p=Source(kind,mirror,exactTag,allowTest);success=true;if(p)return p;}
+            catch(...){}
+        }
+        if(!success)throw std::runtime_error("release-sources-unavailable");
+        return {};
+    }
+
+    std::wstring Sha256(fs::path const& file)
+    {
+        struct Crypto
+        {
+            HCRYPTPROV provider{};HCRYPTHASH hash{};
+            ~Crypto(){if(hash)CryptDestroyHash(hash);if(provider)CryptReleaseContext(provider,0);}
+        } c;
+        if(!CryptAcquireContextW(&c.provider,nullptr,nullptr,PROV_RSA_AES,CRYPT_VERIFYCONTEXT)||
+            !CryptCreateHash(c.provider,CALG_SHA_256,0,0,&c.hash))throw std::runtime_error("hash-init");
+        std::ifstream in(file,std::ios::binary);
+        if(!in)throw std::runtime_error("hash-open");
+        std::array<char,65536> buf{};
+        while(in)
+        {
+            in.read(buf.data(),buf.size());auto n=in.gcount();
+            if(n&&!CryptHashData(c.hash,reinterpret_cast<BYTE const*>(buf.data()),static_cast<DWORD>(n),0))
+                throw std::runtime_error("hash-data");
+        }
+        if(!in.eof())throw std::runtime_error("hash-read");
+        BYTE digest[32]{};DWORD len=sizeof(digest);
+        if(!CryptGetHashParam(c.hash,HP_HASHVAL,digest,&len,0)||len!=32)throw std::runtime_error("hash-result");
+        constexpr wchar_t hex[]=L"0123456789abcdef";
+        std::wstring value;
+        for(auto b:digest){value+=hex[b>>4];value+=hex[b&15];}
+        return value;
+    }
+
+    void DownloadVerified(Package const& package,fs::path const& archive,Progress const& progress,std::wstring const& requiredHash)
+    {
+        auto trusted=requiredHash.empty()?package.digest:requiredHash;
+        try{DownloadOne(package,archive,progress,trusted);return;}
+        catch(...){std::error_code ec;fs::remove(archive,ec);}
+        progress(L"当前下载来源不可用，正在切换至 "+Platform(!package.mirror),-1);
+        auto alternate=Source(package.kind,!package.mirror,package.tag,TestTag(package.tag));
+        if(!alternate)throw std::runtime_error("matching-mirror-unavailable");
+        DownloadOne(*alternate,archive,progress,trusted);
+    }
+
+    void RejectReparsePath(fs::path const& path)
+    {
+        for(auto p=path;!p.empty();)
+        {
+            const DWORD attr=GetFileAttributesW(p.c_str());
+            if(attr!=INVALID_FILE_ATTRIBUTES&&(attr&FILE_ATTRIBUTE_REPARSE_POINT))
+                throw std::runtime_error("reparse-path");
+            auto parent=p.parent_path();if(parent==p)break;p=parent;
+        }
+    }
+
+    void Extract(fs::path const& archive,fs::path const& output,Progress const& progress)
+    {
+        fs::create_directories(output);
+        RejectReparsePath(output);
+        progress(L"正在解压发行包…",-1);
+        wchar_t sys[MAX_PATH+1]{};
+        auto n=GetSystemDirectoryW(sys,MAX_PATH+1);
+        if(!n||n>MAX_PATH)throw std::runtime_error("system-dir");
+        auto tar=fs::path(sys)/L"tar.exe";
+        auto command=L"\""+tar.wstring()+L"\" -xf \""+archive.wstring()+L"\" -C \""+output.wstring()+L"\"";
+        STARTUPINFOW si{};si.cb=sizeof(si);PROCESS_INFORMATION pi{};
+        if(!CreateProcessW(tar.c_str(),command.data(),nullptr,nullptr,FALSE,CREATE_NO_WINDOW,nullptr,output.c_str(),&si,&pi))
+            throw std::runtime_error("extract-start");
+        winrt::handle p{pi.hProcess},t{pi.hThread};
+        if(WaitForSingleObject(p.get(),180000)!=WAIT_OBJECT_0){TerminateProcess(p.get(),ERROR_TIMEOUT);throw std::runtime_error("extract-timeout");}
+        DWORD exit{};if(!GetExitCodeProcess(p.get(),&exit)||exit)throw std::runtime_error("extract-failed");
+        for(auto const& entry:fs::recursive_directory_iterator(output))RejectReparsePath(entry.path());
+        progress(L"发行包解压完成",1);
+    }
+
+    bool PrepareManagerUpdate(Package const& package,fs::path const& root,DWORD fpsPid,Progress const& progress)
+    {
+        if(package.kind!=Kind::Manager||CompareVersions(package.tag,gas::kAppVersion)<=0||GameRunning())
+            throw std::runtime_error("update-not-applicable");
+        GUID id{};if(FAILED(CoCreateGuid(&id)))throw std::runtime_error("update-stage");
+        wchar_t guid[64]{};StringFromGUID2(id,guid,64);
+        auto stage=root/(L".app-update-"+std::wstring(guid));
+        RejectReparsePath(root);fs::create_directory(stage);
+        try
+        {
+            auto archive=stage/L"package.zip";
+            DownloadVerified(package,archive,progress);
+            auto extracted=stage/L"extracted";
+            Extract(archive,extracted,progress);
+            PackageFiles(extracted);
+            if(GameRunning())throw std::runtime_error("update-game-running");
+            progress(L"正在准备安装程序…",-1);
+            auto runner=stage/L"runner";fs::create_directory(runner);
+            for(auto const& entry:fs::directory_iterator(root))
+            {
+                if(!entry.is_regular_file())continue;
+                auto name=Lower(entry.path().filename().wstring()),ext=Lower(entry.path().extension().wstring());
+                if(name==L"genshinaccountswitcher.exe"||ext==L".dll"||ext==L".pri"||ext==L".winmd")
+                {RejectReparsePath(entry.path());fs::copy_file(entry.path(),runner/entry.path().filename());}
+            }
+            Launch(runner/L"GenshinAccountSwitcher.exe",L"--apply-update "+std::to_wstring(GetCurrentProcessId())+L" "+std::to_wstring(fpsPid));
+            return true;
+        }
+        catch(...){std::error_code ec;fs::remove_all(stage,ec);throw;}
+    }
+
+    bool IsApplyInvocation()
+    {
+        auto args=Arguments();
+        return args.size()==4&&args[1]==L"--apply-update";
+    }
+
+    winrt::fire_and_forget ApplyAsync(winrt::Microsoft::UI::Xaml::Window window,
+        winrt::Microsoft::UI::Xaml::Controls::TextBlock status,
+        winrt::Microsoft::UI::Xaml::Controls::ProgressBar bar,
+        winrt::Microsoft::UI::Xaml::Controls::Button close)
+    {
+        auto queue=window.DispatcherQueue();
+        winrt::apartment_context ui;
+        fs::path root,stage;
+        std::wstring error;
+        bool success=false;
+        co_await winrt::resume_background();
+        try
+        {
+            auto args=Arguments();
+            auto runner=fs::path(ModulePath()).parent_path();
+            stage=runner.parent_path();root=stage.parent_path();
+            if(runner.filename()!=L"runner"||!stage.filename().wstring().starts_with(L".app-update-")||
+               args.size()!=4||args[1]!=L"--apply-update")throw std::runtime_error("update-context");
+            RejectReparsePath(stage);
+            const auto parent=static_cast<DWORD>(std::stoul(args[2]));
+            const auto fps=static_cast<DWORD>(std::stoul(args[3]));
+            if(!parent||parent==GetCurrentProcessId())throw std::runtime_error("update-parent");
+            WaitForExit(parent);WaitForExit(fps);
+            if(GameRunning())throw std::runtime_error("update-game-running");
+            ApplyFiles(stage,root,[queue,status,bar](std::wstring const& text,double p){
+                queue.TryEnqueue([status,bar,text,p]{status.Text(winrt::hstring(text));bar.IsIndeterminate(p<0);if(p>=0)bar.Value(p*100);});
+            });
+            std::ofstream done(stage/L"complete",std::ios::binary);done<<"ok";done.close();
+            success=true;
+        }
+        catch(std::exception const& e){error=W(winrt::to_hstring(e.what()));}
+        catch(...){error=L"update-error";}
+        co_await ui;
+        bar.IsIndeterminate(false);
+        if(success)
+        {
+            bar.Value(100);status.Text(L"安装完成，正在重新启动…");
+            try{Launch(root/L"GenshinAccountSwitcher.exe",{});}
+            catch(...){status.Text(L"安装完成，请手动启动原神账号管理器。");close.IsEnabled(true);co_return;}
+            winrt::Microsoft::UI::Xaml::Application::Current().Exit();
+        }
+        else
+        {
+            status.Text(winrt::hstring(L"安装失败："+error+L"\n请保留更新目录并检查游戏及后台进程。"));
+            close.IsEnabled(true);
+        }
+    }
+
+    void RunApplyWindow(winrt::Microsoft::UI::Xaml::Window& window)
+    {
+        using namespace winrt::Microsoft::UI::Xaml;
+        using namespace winrt::Microsoft::UI::Xaml::Controls;
+        window=Window();
+        window.Title(L"原神账号管理 · 更新");
+        StackPanel panel;
+        panel.RequestedTheme(ElementTheme::Dark);
+        panel.Padding(Thickness{24,24,24,24});panel.Spacing(16);
+        TextBlock title;title.Text(L"正在安装更新");title.FontSize(22);
+        TextBlock status;status.Text(L"正在等待程序退出…");status.TextWrapping(TextWrapping::Wrap);
+        ProgressBar bar;bar.Minimum(0);bar.Maximum(100);bar.IsIndeterminate(true);
+        Button close;close.Content(winrt::box_value(L"关闭"));close.HorizontalAlignment(HorizontalAlignment::Right);close.IsEnabled(false);
+        close.Click([](auto const&,auto const&){Application::Current().Exit();});
+        panel.Children().Append(title);panel.Children().Append(status);panel.Children().Append(bar);panel.Children().Append(close);
+        window.Content(panel);
+        HWND hwnd{};window.as<::IWindowNative>()->get_WindowHandle(&hwnd);
+        if(hwnd)
+        {
+            auto style=GetWindowLongPtrW(hwnd,GWL_STYLE);
+            style&=~static_cast<LONG_PTR>(WS_THICKFRAME|WS_MAXIMIZEBOX|WS_SYSMENU);
+            SetWindowLongPtrW(hwnd,GWL_STYLE,style);
+            auto dpi=GetDpiForWindow(hwnd);
+            SetWindowPos(hwnd,nullptr,0,0,MulDiv(500,dpi,96),MulDiv(270,dpi,96),
+                         SWP_NOMOVE|SWP_NOZORDER|SWP_FRAMECHANGED);
+        }
+        window.Activate();
+        ApplyAsync(window,status,bar,close);
+    }
+}
