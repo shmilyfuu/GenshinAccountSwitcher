@@ -1143,14 +1143,19 @@ namespace winrt::GenshinAccountSwitcher::implementation
 
     void MainWindow::StopReShadeWait() noexcept
     {
-        if (!m_reShadeProcess) return;
+        if (!m_reShadeProcess) { m_reShadeJob.close(); return; }
         try
         {
-            // An in-flight injection may be finishing when the game appears.
-            if (m_core.IsGameRunning()) m_reShadeProcess.close();
-            else m_core.StopCompanion(m_reShadeProcess);
+            if (m_core.IsGameRunning())
+            {
+                // Keep ownership while the injector finishes. On app exit give it time to finish.
+                if (!m_appExiting) return;
+                WaitForSingleObject(m_reShadeProcess.get(),2000);
+            }
+            m_core.StopCompanion(m_reShadeProcess);
         }
         catch (...) { m_reShadeProcess.close(); }
+        m_reShadeJob.close();
     }
 
     winrt::Windows::Foundation::IAsyncOperation<bool> MainWindow::EnsureReShadeReadyAsync()
@@ -1169,30 +1174,48 @@ namespace winrt::GenshinAccountSwitcher::implementation
         if (m_reShadeProcess && WaitForSingleObject(m_reShadeProcess.get(), 0) == WAIT_TIMEOUT)
             co_return true;
         m_reShadeProcess.close();
+        m_reShadeJob.close();
         m_reShadeRetryBlocked = false;
         m_reShadeStarting = true;
         m_reShadeError.clear();
         UpdateButtonStates();
-        winrt::handle process;
+        winrt::handle process, job;
+        DWORD exitCode{};
         gas::OperationResult result;
         try
         {
             auto local = m_core.GetLocalReShadeSettings();
             if (!local.enabled || !m_localReShadeInstalled || !m_core.LocalReShadeInstalled())
+            {
                 result = gas::OperationResult::Fail(L"ReShade 未启用或框架不完整。");
+                if(local.enabled && !m_core.LocalReShadeInstalled()) exitCode=1001;
+            }
             else
             {
                 winrt::apartment_context ui;
                 co_await winrt::resume_background();
-                result = m_core.StartCompanion(local, process);
+                result = m_core.StartCompanion(local, process, job, exitCode);
                 co_await ui;
             }
         }
         catch (...) { result = gas::OperationResult::Fail(L"ReShade 初始化失败。"); }
         m_reShadeStarting = false;
+        if(exitCode==1001)
+        {
+            m_shadeIntegrityIssue=result.message;
+            RefreshLaunchSettingsUi();
+            m_reShadeError=result.message;
+            SetStatus(m_reShadeError);
+            co_return false;
+        }
         if (!m_reShadeEnabled || !m_localReShadeInstalled)
         {
-            if (process && !m_core.IsGameRunning()) m_core.StopCompanion(process);
+            if (process && m_core.IsGameRunning())
+            {
+                m_reShadeProcess=std::move(process);
+                m_reShadeJob=std::move(job);
+            }
+            else if (process) m_core.StopCompanion(process);
             m_reShadeError=L"ReShade 已关闭或组件不完整。";
             UpdateButtonStates();
             co_return false;
@@ -1207,6 +1230,7 @@ namespace winrt::GenshinAccountSwitcher::implementation
             co_return false;
         }
         m_reShadeProcess = std::move(process);
+        m_reShadeJob = std::move(job);
         UpdateButtonStates();
         co_return true;
     }
@@ -1237,7 +1261,10 @@ namespace winrt::GenshinAccountSwitcher::implementation
             {
                 m_reShadeSawGame = true;
                 if (m_reShadeProcess && WaitForSingleObject(m_reShadeProcess.get(), 0) != WAIT_TIMEOUT)
+                {
                     m_reShadeProcess.close();
+                    m_reShadeJob.close();
+                }
                 return;
             }
             if (m_reShadeSawGame)
@@ -1252,6 +1279,7 @@ namespace winrt::GenshinAccountSwitcher::implementation
                     return;
                 if (m_launchPending || m_operationBusy) return;
                 m_reShadeProcess.close();
+                m_reShadeJob.close();
                 m_reShadeRetryBlocked = true;
                 SetStatus(L"ReShade 等待进程已退出，请重新启用自动注入。");
             }

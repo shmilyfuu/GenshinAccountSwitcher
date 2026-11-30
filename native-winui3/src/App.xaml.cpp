@@ -132,6 +132,7 @@ namespace winrt::GenshinAccountSwitcher::implementation
                 ? "OnLaunched.primary-instance" : "OnLaunched.redirected-instance");
             if (!mainInstance.IsCurrent())
             {
+                AllowSetForegroundWindow(mainInstance.ProcessId());
                 auto activation = AppInstance::GetCurrent().GetActivatedEventArgs();
                 gas::diagnostics::TraceStartup("OnLaunched.redirect.begin");
                 co_await mainInstance.RedirectActivationToAsync(activation);
@@ -160,6 +161,7 @@ namespace winrt::GenshinAccountSwitcher::implementation
 
             gas::diagnostics::TraceStartup("OnLaunched.activate.begin");
             m_window.Activate();
+            GetMainWindowImpl(m_window)->RestoreFromTray();
             gas::diagnostics::TraceStartup("OnLaunched.activate.complete");
         }
         catch (...)

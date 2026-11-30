@@ -157,6 +157,34 @@ namespace
         return gas::RegistryValueBlob::Present(std::move(data));
     }
 
+    constexpr wchar_t const* kShadeDirectories[] = {
+        L"InjectResource", L"LauncherResource", L"reshade-shaders", L"Presets"
+    };
+
+    // Match the upstream injector's required resource layout.
+    std::wstring ShadeMissingFiles(fs::path const& root)
+    {
+        std::wstring missing;
+        const auto append=[&](wchar_t const* item)
+        {
+            if (!missing.empty()) missing += L"\n";
+            missing += item;
+        };
+        for (auto item : {L"inject.exe", L"ReShade64.dll",
+            L"LauncherResource\\INIBuild.exe", L"LauncherResource\\AddonWhitelist.txt",
+            L"InjectResource\\Fonts\\MiSans-Bold.ttf"})
+        {
+            std::error_code ec;
+            if (!fs::is_regular_file(root / item, ec) || ec) append(item);
+        }
+        for (auto item : kShadeDirectories)
+        {
+            std::error_code ec;
+            if (!fs::is_directory(root / item, ec) || ec) append(item);
+        }
+        return missing;
+    }
+
     bool EqualNoCase(std::wstring const& a, std::wstring const& b)
     {
         return _wcsicmp(a.c_str(), b.c_str()) == 0;
@@ -646,19 +674,7 @@ namespace gas
 
     std::wstring AppCore::LocalReShadeMissingFiles() const
     {
-        const auto root = LocalReShadeDirectory();
-        std::wstring missing;
-        for (auto file : { L"inject.exe", L"ReShade64.dll", L"LauncherResource\\INIBuild.exe",
-            L"LauncherResource\\AddonWhitelist.txt" })
-        {
-            std::error_code ec;
-            if (!fs::is_regular_file(root / file, ec) || ec)
-            {
-                if (!missing.empty()) missing += L"\n";
-                missing += file;
-            }
-        }
-        return missing;
+        return ShadeMissingFiles(LocalReShadeDirectory());
     }
 
     bool AppCore::LocalReShadeInstalled() const
@@ -810,6 +826,9 @@ namespace gas
                     throw std::runtime_error("component-package-layout");
             if(!fps)
             {
+                auto missing=ShadeMissingFiles(extracted);
+                if(!missing.empty())
+                    throw std::runtime_error(winrt::to_string(winrt::hstring(L"发行包缺少资源：\n"+missing)));
                 using namespace winrt::Windows::Data::Json;
                 JsonObject meta,hashes;
                 meta.Insert(L"tag",JsonValue::CreateStringValue(winrt::hstring(installedTag)));
@@ -855,6 +874,15 @@ namespace gas
                 fs::rename(extracted/relative,destination);
                 progress(L"正在安装组件 · "+std::to_wstring(++done)+L" / "+std::to_wstring(files.size()),
                          double(done)/double(files.size()));
+            }
+            if(!fps)
+            {
+                for(auto dir:kShadeDirectories)
+                {
+                    auto destination=target/dir;
+                    updates::RejectReparsePath(destination);
+                    fs::create_directories(destination);
+                }
             }
             if(fps?!FpsMissingFiles().empty():!LocalReShadeInstalled())
                 throw std::runtime_error("component-install-incomplete");
@@ -973,7 +1001,10 @@ namespace gas
         if (WaitForSingleObject(process.get(), 0) == WAIT_TIMEOUT)
         {
             if (TerminateProcess(process.get(), ERROR_CANCELLED))
-                Log(L"Companion", L"Stopped | pid=" + std::to_wstring(pid));
+            {
+                const auto stopped=WaitForSingleObject(process.get(), 2000)==WAIT_OBJECT_0;
+                Log(L"Companion", (stopped?L"Stopped | pid=":L"StopPending | pid=") + std::to_wstring(pid));
+            }
             else
                 Log(L"Companion", L"StopFailed | pid=" + std::to_wstring(pid) +
                     L" | error=" + std::to_wstring(GetLastError()));
@@ -981,8 +1012,10 @@ namespace gas
         process.close();
     }
 
-    OperationResult AppCore::StartCompanion(CompanionSettings const& companion, winrt::handle& process) const
+    OperationResult AppCore::StartCompanion(CompanionSettings const& companion, winrt::handle& process, winrt::handle& job, DWORD& exitCode) const
     {
+        exitCode=0;
+        winrt::handle ownedJob;
         if (!companion.enabled) return OperationResult::Ok(L"");
         try
         {
@@ -995,6 +1028,15 @@ namespace gas
             auto command = L"\"" + exe.wstring() + L"\"";
             if (!companion.arguments.empty()) command += L" " + companion.arguments;
             const bool waitReady = !companion.readyMarker.empty();
+            if(waitReady)
+            {
+                auto missing=ShadeMissingFiles(exe.parent_path());
+                if(!missing.empty())
+                {
+                    exitCode=1001;
+                    return OperationResult::Fail(L"OpenHoYoShade 缺少资源：\n"+missing);
+                }
+            }
             Log(L"Companion", L"Request | path=" + exe.wstring() +
                 (waitReady ? L" | waitReady=true" : L" | waitReady=false"));
 
@@ -1002,6 +1044,7 @@ namespace gas
             startup.StartupInfo.cb = waitReady ? sizeof(startup) : sizeof(STARTUPINFOW);
             winrt::handle stdoutRead, stdoutWrite, stderrRead, stderrWrite, input;
             std::vector<unsigned char> attributes;
+            HANDLE handles[3]{}, jobs[1]{};
             struct AttributeGuard
             {
                 PPROC_THREAD_ATTRIBUTE_LIST list{};
@@ -1030,18 +1073,28 @@ namespace gas
                 if (in == INVALID_HANDLE_VALUE) throw Win32Error("CreateFileW");
                 input.attach(in);
 
+                ownedJob.attach(CreateJobObjectW(nullptr,nullptr));
+                if(!ownedJob) throw Win32Error("CreateJobObjectW");
+                JOBOBJECT_EXTENDED_LIMIT_INFORMATION jobInfo{};
+                jobInfo.BasicLimitInformation.LimitFlags=JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+                if(!SetInformationJobObject(ownedJob.get(),JobObjectExtendedLimitInformation,&jobInfo,sizeof(jobInfo)))
+                    throw Win32Error("SetInformationJobObject");
                 SIZE_T size = 0;
-                InitializeProcThreadAttributeList(nullptr, 1, 0, &size);
+                InitializeProcThreadAttributeList(nullptr, 2, 0, &size);
                 if (!size) throw Win32Error("InitializeProcThreadAttributeList");
                 attributes.resize(size);
                 startup.lpAttributeList = reinterpret_cast<PPROC_THREAD_ATTRIBUTE_LIST>(attributes.data());
-                if (!InitializeProcThreadAttributeList(startup.lpAttributeList, 1, 0, &size))
+                if (!InitializeProcThreadAttributeList(startup.lpAttributeList, 2, 0, &size))
                     throw Win32Error("InitializeProcThreadAttributeList");
                 attributeGuard.list = startup.lpAttributeList;
-                HANDLE handles[]{ stdoutWrite.get(), stderrWrite.get(), input.get() };
+                handles[0]=stdoutWrite.get(); handles[1]=stderrWrite.get(); handles[2]=input.get();
                 if (!UpdateProcThreadAttribute(startup.lpAttributeList, 0,
                     PROC_THREAD_ATTRIBUTE_HANDLE_LIST, handles, sizeof(handles), nullptr, nullptr))
                     throw Win32Error("UpdateProcThreadAttribute");
+                jobs[0]=ownedJob.get();
+                if(!UpdateProcThreadAttribute(startup.lpAttributeList,0,PROC_THREAD_ATTRIBUTE_JOB_LIST,
+                    jobs,sizeof(jobs),nullptr,nullptr))
+                    throw Win32Error("UpdateProcThreadAttribute-job");
 
                 startup.StartupInfo.dwFlags = STARTF_USESTDHANDLES;
                 startup.StartupInfo.hStdInput = input.get();
@@ -1170,14 +1223,23 @@ namespace gas
                 {
                     DWORD code = 0;
                     GetExitCodeProcess(process.get(), &code);
+                    exitCode=code;
                     Log(L"Companion", L"EarlyExit | pid=" + std::to_wstring(pi.dwProcessId) +
                         L" | exitCode=" + std::to_wstring(code));
                     StopCompanion(process);
+                    if(code==1001)
+                    {
+                        auto missing=ShadeMissingFiles(exe.parent_path());
+                        return OperationResult::Fail(missing.empty()
+                            ? L"OpenHoYoShade 文件自检失败（1001），请检查组件资源、路径及访问权限。"
+                            : L"OpenHoYoShade 缺少资源：\n"+missing);
+                    }
                     return OperationResult::Fail(L"第三方程序提前退出（退出码 " + std::to_wstring(code) + L"）。");
                 }
                 if (ready->load())
                 {
                     Log(L"Companion", L"Ready | pid=" + std::to_wstring(pi.dwProcessId));
+                    job=std::move(ownedJob);
                     return OperationResult::Ok(L"第三方程序已就绪。");
                 }
                 Sleep(10);

@@ -72,6 +72,7 @@ namespace winrt::GenshinAccountSwitcher::implementation
         bool m_reShadeRetryBlocked{ false };
         bool m_reShadeSawGame{ false };
         winrt::handle m_reShadeProcess;
+        winrt::handle m_reShadeJob;
         std::wstring m_reShadeError;
         Microsoft::UI::Dispatching::DispatcherQueueTimer m_reShadeTimer{ nullptr };
         bool m_fpsComponentInstalled{ false };

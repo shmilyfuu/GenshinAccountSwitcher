@@ -135,6 +135,7 @@ namespace winrt::GenshinAccountSwitcher::implementation
         if (!hwnd || m_appExiting) return;
         BOOL uncloak = FALSE;
         DwmSetWindowAttribute(hwnd, DWMWA_CLOAK, &uncloak, sizeof(uncloak));
+        SetWindowPos(hwnd,HWND_TOP,0,0,0,0,SWP_NOMOVE|SWP_NOSIZE|SWP_SHOWWINDOW);
         SetForegroundWindow(hwnd);
     }
 
@@ -148,6 +149,7 @@ namespace winrt::GenshinAccountSwitcher::implementation
         m_trayHidden = false;
         if (!needsReveal)
         {
+            SetWindowPos(hwnd,HWND_TOP,0,0,0,0,SWP_NOMOVE|SWP_NOSIZE|SWP_SHOWWINDOW);
             SetForegroundWindow(hwnd);
             return;
         }
@@ -158,6 +160,7 @@ namespace winrt::GenshinAccountSwitcher::implementation
         if (FAILED(DwmSetWindowAttribute(hwnd, DWMWA_CLOAK, &cloak, sizeof(cloak))))
         {
             ShowWindow(hwnd, IsIconic(hwnd) ? SW_RESTORE : SW_SHOW);
+            SetWindowPos(hwnd,HWND_TOP,0,0,0,0,SWP_NOMOVE|SWP_NOSIZE|SWP_SHOWWINDOW);
             SetForegroundWindow(hwnd);
             return;
         }
