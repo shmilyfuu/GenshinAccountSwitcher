@@ -456,7 +456,9 @@ namespace winrt::GenshinAccountSwitcher::implementation
         FpsDownloadButton().IsEnabled(allowed && !m_updateChecking);
         ReShadeUpdateButton().IsEnabled(allowed && !m_updateChecking && ShadeUpdateAvailable());
         CheckUpdateMenuItem().IsEnabled(m_initialized && !m_updateChecking && !m_installingComponent && !m_operationBusy && !m_appExiting);
-        DownloadSourceMenu().IsEnabled(m_initialized && !m_updateChecking && !m_installingComponent && !m_operationBusy && !m_appExiting);
+        const bool sourceAllowed=m_initialized && !m_updateChecking && !m_installingComponent && !m_operationBusy && !m_appExiting;
+        GitHubSourceItem().IsEnabled(sourceAllowed);
+        GiteeSourceItem().IsEnabled(sourceAllowed);
         CheckUpdateMenuItem().Text(ManagerUpdateAvailable() ? L"检查更新（发现新版本）" : L"检查更新");
         if (m_fpsControlsReady)
         {
@@ -1405,7 +1407,9 @@ namespace winrt::GenshinAccountSwitcher::implementation
 
     void MainWindow::OnDownloadSourceClick(IInspectable const&, RoutedEventArgs const&)
     {
+        if(m_updateChecking||m_installingComponent||m_operationBusy||m_appExiting)return;
         const bool selected=GiteeSourceItem().IsChecked();
+        if(selected==m_preferGitee)return;
         auto result=m_core.SetPreferGitee(selected);
         if(result.success)
         {
@@ -1413,18 +1417,30 @@ namespace winrt::GenshinAccountSwitcher::implementation
             m_managerLatest.reset();
             m_shadeLatest.reset();
             m_lastOfferedManager.clear();
+            ReShadeLatestText().Text(L"请检查当前来源的可用版本");
         }
         GitHubSourceItem().IsChecked(!m_preferGitee);
         GiteeSourceItem().IsChecked(m_preferGitee);
         UpdateButtonStates();
         SetStatus(result.message);
-        if(result.success)CheckUpdatesAsync(false);
     }
 
     void MainWindow::OnCancelDownloadClick(IInspectable const&, RoutedEventArgs const&)
     {
-        if(m_downloadControl&&m_downloadControl->Cancel())
-            SetComponentProgress(L"正在取消下载并清理临时文件…",-1);
+        if(!m_downloadControl||!m_downloadControl->Cancel())return;
+        if(m_updateChecking)
+        {
+            // The network worker owns its cancellation token until its current call returns.
+            // Discard all results and progress from this cancelled check immediately.
+            m_downloadControl.reset();
+            m_updateChecking=false;
+            CancelDownloadButton().Visibility(Visibility::Collapsed);
+            ComponentProgress().Visibility(Visibility::Collapsed);
+            SetStatus(L"已取消更新检查");
+            UpdateButtonStates();
+            return;
+        }
+        SetComponentProgress(L"正在取消下载并清理临时文件…",-1);
     }
 
     void MainWindow::OnCheckUpdateClick(IInspectable const&, RoutedEventArgs const&)
@@ -1440,7 +1456,7 @@ namespace winrt::GenshinAccountSwitcher::implementation
     fire_and_forget MainWindow::CheckUpdatesAsync(bool manual)
     {
         auto lifetime=get_strong();
-        if(!m_initialized||m_updateChecking||m_installingComponent||m_appExiting)co_return;
+        if(!m_initialized||m_updateChecking||m_installingComponent||m_operationBusy||m_appExiting)co_return;
         m_updateChecking=true;
         UpdateButtonStates();
         SetComponentProgress(L"正在检查本地组件…",-1);
@@ -1459,6 +1475,8 @@ namespace winrt::GenshinAccountSwitcher::implementation
         m_componentsChecked=true;
         RefreshLaunchSettingsUi();
         if(m_fpsControlsReady&&m_fpsEnabled)EnsureFpsWorkerRunning();
+        auto control=std::make_shared<gas::updates::DownloadControl>();
+        m_downloadControl=control;
         SetComponentProgress(L"正在检查软件及组件更新…",-1);
         std::optional<gas::updates::Package> app,shade;
         bool appOk=false,shadeOk=false;
@@ -1466,26 +1484,28 @@ namespace winrt::GenshinAccountSwitcher::implementation
         std::wstring appError,shadeError;
         auto queue=DispatcherQueue();
         auto weak=get_weak();
-        auto progress=[queue,weak](std::wstring const& status,double fraction){
-            queue.TryEnqueue([weak,status,fraction]{if(auto self=weak.get())self->SetComponentProgress(status,fraction);});
+        auto progress=[queue,weak,control](std::wstring const& status,double fraction){
+            queue.TryEnqueue([weak,status,fraction,control]{if(auto self=weak.get();self&&self->m_downloadControl==control&&!control->Cancelled())self->SetComponentProgress(status,fraction);});
         };
         co_await winrt::resume_background();
         try
         {
             const bool preview=std::wstring(gas::kAppVersion).find(L"-test.")!=std::wstring::npos;
-            app=gas::updates::FindPackage(gas::updates::Kind::Manager,{},preview,progress,preferGitee);
+            app=gas::updates::FindPackage(gas::updates::Kind::Manager,{},preview,progress,preferGitee,control.get());
             appOk=app.has_value();
         }catch(std::exception const& e){appError=winrt::to_hstring(e.what()).c_str();}
         catch(...){appError=L"版本查询异常";}
-        try
+        if(!control->Cancelled())try
         {
-            shade=gas::updates::FindPackage(gas::updates::Kind::Shade,{},false,progress,preferGitee);
+            shade=gas::updates::FindPackage(gas::updates::Kind::Shade,{},false,progress,preferGitee,control.get());
             shadeOk=shade.has_value();
         }catch(std::exception const& e){shadeError=winrt::to_hstring(e.what()).c_str();}
         catch(...){shadeError=L"版本查询异常";}
         co_await ui;
-        if(m_appExiting)co_return;
+        if(m_appExiting||m_downloadControl!=control||control->Cancelled())co_return;
+        m_downloadControl.reset();
         m_updateChecking=false;
+        CancelDownloadButton().Visibility(Visibility::Collapsed);
         ComponentProgress().Visibility(Visibility::Collapsed);
         if(appOk)m_managerLatest=std::move(app);
         else m_managerLatest.reset();

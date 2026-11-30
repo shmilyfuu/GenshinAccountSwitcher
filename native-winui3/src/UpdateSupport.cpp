@@ -421,24 +421,20 @@ namespace gas::updates
 
     std::optional<Package> FindPackage(Kind kind,std::wstring const& exactTag,bool allowTest,Progress const& progress,bool preferGitee,DownloadControl* control)
     {
-        std::string errors;
-        for(bool mirror:{preferGitee,!preferGitee})
+        if(control)control->Check();
+        const auto platform=Platform(preferGitee);
+        if(progress)progress(L"正在检查 "+KindName(kind)+L" · "+platform,-1);
+        try
+        {
+            if(auto p=Source(kind,preferGitee,exactTag,allowTest,control))return p;
+            throw std::runtime_error("没有完整的可下载发行包");
+        }
+        catch(DownloadCancelled const&){throw;}
+        catch(...)
         {
             if(control)control->Check();
-            auto platform=Platform(mirror);
-            if(progress)progress(L"正在检查 "+KindName(kind)+L" · "+platform,-1);
-            std::string detail;
-            try
-            {
-                if(auto p=Source(kind,mirror,exactTag,allowTest,control))return p;
-                detail="没有完整的可下载发行包";
-            }
-            catch(DownloadCancelled const&){throw;}
-            catch(...){if(control)control->Check();detail=Failure();}
-            if(!errors.empty())errors+="; ";
-            errors+=winrt::to_string(winrt::hstring(platform))+": "+detail;
+            throw std::runtime_error(winrt::to_string(winrt::hstring(platform))+": "+Failure());
         }
-        throw std::runtime_error(errors);
     }
 
     std::wstring Sha256(fs::path const& file)
@@ -470,25 +466,15 @@ namespace gas::updates
 
     void DownloadVerified(Package const& package,fs::path const& archive,Progress const& progress,std::wstring const& requiredHash,DownloadControl* control)
     {
-        auto trusted=requiredHash.empty()?package.digest:requiredHash;
-        std::string firstError;
-        try{DownloadOne(package,archive,progress,trusted,control);return;}
-        catch(...){firstError=Failure();std::error_code ec;fs::remove(archive,ec);if(control)control->Check();}
-        auto secondPlatform=Platform(!package.mirror);
-        progress(L"正在切换下载来源 · "+secondPlatform,-1);
-        try
-        {
-            auto alternate=Source(package.kind,!package.mirror,package.tag,TestTag(package.tag),control);
-            if(!alternate)throw std::runtime_error("没有对应版本的完整发行包");
-            DownloadOne(*alternate,archive,progress,trusted,control);
-        }
+        const auto trusted=requiredHash.empty()?package.digest:requiredHash;
+        try{DownloadOne(package,archive,progress,trusted,control);}
         catch(...)
         {
-            std::error_code ec;fs::remove(archive,ec);
+            auto error=Failure();
+            std::error_code ec;
+            fs::remove(archive,ec);
             if(control)control->Check();
-            auto secondError=Failure();
-            throw std::runtime_error(winrt::to_string(winrt::hstring(Platform(package.mirror)))+": "+firstError+
-                "; "+winrt::to_string(winrt::hstring(secondPlatform))+": "+secondError);
+            throw std::runtime_error(winrt::to_string(winrt::hstring(Platform(package.mirror)))+": "+error);
         }
     }
 
