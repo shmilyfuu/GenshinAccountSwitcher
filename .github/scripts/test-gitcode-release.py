@@ -52,6 +52,19 @@ def download(url,path):
 def main():
     if not TOKEN:
         raise RuntimeError("GITCODE_TOKEN is missing")
+    global OWNER, API
+    try:
+        r=requests.get("https://api.gitcode.com/api/v5/user",params={"access_token":TOKEN},timeout=(20,90),allow_redirects=False)
+    except requests.RequestException:
+        raise RuntimeError("GitCode token validation network error") from None
+    if r.status_code!=200:
+        raise RuntimeError(f"GitCode token validation HTTP {r.status_code}")
+    owner=r.json().get("login")
+    if not isinstance(owner,str) or not re.fullmatch(r"[A-Za-z0-9_.-]+",owner):
+        raise RuntimeError("GitCode account path unavailable")
+    OWNER=owner
+    API=f"https://api.gitcode.com/api/v5/repos/{OWNER}/{REPO}"
+    print(f"Authenticated account; checking {OWNER}/{REPO}",flush=True)
     repo=api("GET")
     print(f"GitCode repository verified: {OWNER}/{REPO}",flush=True)
     if repo.get("private") is True or repo.get("visibility")=="private":
