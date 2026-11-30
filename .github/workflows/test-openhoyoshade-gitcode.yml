@@ -1,0 +1,26 @@
+name: Test OpenHoYoShade delivery to GitCode
+on:
+  push:
+    branches: [test/gitcode-release]
+    paths:
+      - '.github/workflows/test-openhoyoshade-gitcode.yml'
+      - '.github/scripts/test-openhoyoshade-gitcode.py'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: test-openhoyoshade-gitcode
+  cancel-in-progress: false
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install requests
+      - run: python .github/scripts/test-openhoyoshade-gitcode.py
+        env:
+          GITCODE_TOKEN: ${{ secrets.GITCODE_TOKEN }}
