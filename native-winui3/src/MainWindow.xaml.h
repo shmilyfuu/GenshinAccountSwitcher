@@ -29,6 +29,8 @@ namespace winrt::GenshinAccountSwitcher::implementation
         void OnOpenReShadeDirectoryClick(IInspectable const&, Microsoft::UI::Xaml::RoutedEventArgs const&);
         void OnComponentDownloadClick(IInspectable const&, Microsoft::UI::Xaml::RoutedEventArgs const&);
         void OnCheckUpdateClick(IInspectable const&, Microsoft::UI::Xaml::RoutedEventArgs const&);
+        void OnDownloadSourceClick(IInspectable const&, Microsoft::UI::Xaml::RoutedEventArgs const&);
+        void OnCancelDownloadClick(IInspectable const&, Microsoft::UI::Xaml::RoutedEventArgs const&);
         void OnReShadeUpdateClick(IInspectable const&, Microsoft::UI::Xaml::RoutedEventArgs const&);
         void OnOpenDataDirectoryClick(IInspectable const&, Microsoft::UI::Xaml::RoutedEventArgs const&);
         void OnOpenLogClick(IInspectable const&, Microsoft::UI::Xaml::RoutedEventArgs const&);
@@ -74,6 +76,9 @@ namespace winrt::GenshinAccountSwitcher::implementation
         Microsoft::UI::Dispatching::DispatcherQueueTimer m_reShadeTimer{ nullptr };
         bool m_fpsComponentInstalled{ false };
         bool m_updateChecking{ false };
+        bool m_preferGitee{ false };
+        std::shared_ptr<gas::updates::DownloadControl> m_downloadControl;
+        ULONGLONG m_nextCleanup{ 0 };
         bool m_componentsChecked{ false };
         std::wstring m_fpsIntegrityIssue, m_shadeIntegrityIssue;
         std::optional<gas::updates::Package> m_managerLatest, m_shadeLatest;

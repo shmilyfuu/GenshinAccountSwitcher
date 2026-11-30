@@ -11,7 +11,7 @@
 
 namespace gas
 {
-    inline constexpr wchar_t kAppVersion[] = L"v1.2.2-test.1";
+    inline constexpr wchar_t kAppVersion[] = L"v1.2.2-test.2";
 
     struct RegistryValueBlob
     {
@@ -52,6 +52,7 @@ namespace gas
         std::wstring manualGamePath;
         bool localReShadeEnabled{ false };
         bool localReShadeAutoWait{ false };
+        bool preferGitee{ false };
     };
 
     enum class CurrentMatchKind
@@ -123,7 +124,10 @@ namespace gas
         std::filesystem::path LocalReShadeDirectory() const;
         bool LocalReShadeInstalled() const;
         std::wstring FpsMissingFiles() const;
-        OperationResult InstallComponent(bool fps, std::wstring const& tag, updates::Progress const& progress) const;
+        OperationResult InstallComponent(bool fps, std::wstring const& tag, updates::Progress const& progress,
+                                         bool preferGitee, updates::DownloadControl* control) const;
+        bool PreferGitee() const;
+        OperationResult SetPreferGitee(bool enabled);
         std::wstring LocalReShadeRelease() const;
         std::pair<std::wstring,std::wstring> VerifyInstalledComponents() const;
         std::wstring LocalReShadeMissingFiles() const;

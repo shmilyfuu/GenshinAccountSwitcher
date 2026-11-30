@@ -213,6 +213,28 @@ namespace gas
     void AppCore::Initialize()
     {
         EnsureWritableDirectories();
+        updates::CleanupFinishedUpdates(m_baseDirectory);
+        try
+        {
+            auto tools=m_baseDirectory/L"tools"/L"diagnostics";
+            for(auto name:{L"collect-diagnostics.cmd",L"collect-diagnostics.ps1"})
+            {
+                auto old=m_baseDirectory/name;
+                if(!fs::is_regular_file(old))continue;
+                updates::RejectReparsePath(old);updates::RejectReparsePath(tools);
+                auto destination=tools/name;
+                if(fs::exists(destination))destination=tools/L"legacy"/name;
+                if(!fs::exists(destination)){fs::create_directories(destination.parent_path());fs::rename(old,destination);}
+            }
+            auto old=m_baseDirectory/L"checksums.sha256",current=m_baseDirectory/L"components"/L"checksums.sha256";
+            if(fs::is_regular_file(old))
+            {
+                updates::RejectReparsePath(old);updates::RejectReparsePath(current);
+                if(fs::is_regular_file(current))fs::remove(old);
+                else {fs::create_directories(current.parent_path());fs::rename(old,current);}
+            }
+        }
+        catch(...) {Log(L"Directory",L"Layout migration deferred");}
         LoadAccounts();
         Log(L"Initialize", L"Success");
     }
@@ -678,7 +700,7 @@ namespace gas
         {
             try
             {
-                const auto file = m_baseDirectory / L"checksums.sha256";
+                const auto file = m_baseDirectory / L"components" / L"checksums.sha256";
                 if (fs::is_regular_file(file))
                 {
                     std::ifstream in(file);
@@ -720,7 +742,7 @@ namespace gas
         return {fps,shade};
     }
 
-    OperationResult AppCore::InstallComponent(bool fps, std::wstring const& tag, updates::Progress const& progress) const
+    OperationResult AppCore::InstallComponent(bool fps, std::wstring const& tag, updates::Progress const& progress, bool preferGitee, updates::DownloadControl* control) const
     {
         fs::path stage;
         std::vector<std::pair<fs::path,fs::path>> replacements;
@@ -731,7 +753,7 @@ namespace gas
             updates::RejectReparsePath(m_baseDirectory);
             GUID guid{};
             if (FAILED(CoCreateGuid(&guid))) throw std::runtime_error("component-stage");
-            stage = m_baseDirectory / (L".component-" + GuidToString(guid));
+            stage = updates::UpdateWorkDirectory(m_baseDirectory) / (L".component-" + GuidToString(guid));
             fs::create_directory(stage);
             auto archive = stage / L"package.zip";
             std::wstring installedTag;
@@ -763,18 +785,19 @@ namespace gas
                 }
                 if (!cached)
                 {
-                    auto release = updates::FindPackage(updates::Kind::Fps,kAppVersion,true,progress);
+                    auto release = updates::FindPackage(updates::Kind::Fps,kAppVersion,true,progress,preferGitee,control);
                     if (!release) throw std::runtime_error("fps-matching-release-unavailable");
-                    updates::DownloadVerified(*release,archive,progress,expected);
+                    updates::DownloadVerified(*release,archive,progress,expected,control);
                 }
             }
             else
             {
-                auto release = updates::FindPackage(updates::Kind::Shade,tag,false,progress);
+                auto release = updates::FindPackage(updates::Kind::Shade,tag,false,progress,preferGitee,control);
                 if (!release) throw std::runtime_error("shade-release-unavailable");
                 installedTag=release->tag;
-                updates::DownloadVerified(*release,archive,progress);
+                updates::DownloadVerified(*release,archive,progress,{},control);
             }
+            if(control)control->Seal();
             auto extracted=stage/L"extracted";
             updates::Extract(archive,extracted,progress);
             auto target=fps?m_baseDirectory/L"fps-worker":LocalReShadeDirectory();
@@ -836,7 +859,7 @@ namespace gas
             if(fps?!FpsMissingFiles().empty():!LocalReShadeInstalled())
                 throw std::runtime_error("component-install-incomplete");
             progress(L"组件安装完成",1);
-            std::error_code ec;fs::remove_all(stage,ec);
+            updates::RemoveFinishedStage(stage);
             Log(L"Component",fps?L"FPS | Installed":L"ReShade | Installed "+installedTag);
             return OperationResult::Ok(fps?L"帧率组件安装完成。":L"OpenHoYoShade "+installedTag+L" 安装完成。");
         }
@@ -852,11 +875,20 @@ namespace gas
                 fs::remove(i->first,ec);if(ec){failed=true;continue;}
                 fs::rename(i->second,i->first,ec);if(ec)failed=true;
             }
-            if(!stage.empty()&&!failed)fs::remove_all(stage,ec);
+            if(!stage.empty()&&!failed)updates::RemoveFinishedStage(stage);
             Log(L"Component",L"Failed | "+detail);
             if(failed)return OperationResult::Fail(L"组件安装失败，备份保留于：\n"+stage.wstring());
+            if(control&&control->Cancelled())return OperationResult::Fail(L"下载已取消。");
             return OperationResult::Fail(L"组件安装失败："+detail);
         }
+    }
+
+    bool AppCore::PreferGitee() const { return LoadSettings().preferGitee; }
+
+    OperationResult AppCore::SetPreferGitee(bool enabled)
+    {
+        try {auto settings=LoadSettings();settings.preferGitee=enabled;SaveSettings(settings);return OperationResult::Ok(enabled?L"下载来源：Gitee":L"下载来源：GitHub");}
+        catch(...) {return OperationResult::Fail(L"下载来源保存失败。");}
     }
 
     bool AppCore::LocalReShadeEnabled() const
@@ -1509,6 +1541,7 @@ namespace gas
             settings.manualGamePath = obj.GetNamedString(L"manualGamePath", L"").c_str();
             settings.localReShadeEnabled = obj.GetNamedBoolean(L"localReShadeEnabled", false);
             settings.localReShadeAutoWait = obj.GetNamedBoolean(L"localReShadeAutoWait", false);
+            settings.preferGitee = obj.GetNamedBoolean(L"preferGitee", false);
         }
         catch (...) {}
         return settings;
@@ -1521,6 +1554,7 @@ namespace gas
         obj.Insert(L"manualGamePath", JsonValue::CreateStringValue(winrt::hstring(settings.manualGamePath)));
         obj.Insert(L"localReShadeEnabled", JsonValue::CreateBooleanValue(settings.localReShadeEnabled));
         obj.Insert(L"localReShadeAutoWait", JsonValue::CreateBooleanValue(settings.localReShadeAutoWait));
+        obj.Insert(L"preferGitee", JsonValue::CreateBooleanValue(settings.preferGitee));
         AtomicWriteTextUtf8(m_settingsFile, obj.Stringify().c_str());
     }
 

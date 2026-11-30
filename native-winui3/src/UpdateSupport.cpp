@@ -102,8 +102,9 @@ namespace gas::updates
         }
 
         void ReadUrl(std::wstring const& url,size_t limit,ULONGLONG timeout,
-                     std::function<void(char const*,DWORD)> const& write,Progress const& progress={},std::wstring const& status={})
+                     std::function<void(char const*,DWORD)> const& write,Progress const& progress={},std::wstring const& status={},DownloadControl* control=nullptr)
         {
+            if(control)control->Check();
             if(!url.starts_with(L"https://"))throw std::runtime_error("https-required");
             URL_COMPONENTSW parts{};
             parts.dwStructSize=sizeof(parts);
@@ -121,8 +122,13 @@ namespace gas::updates
             Internet connection(WinHttpConnect(session.h,host.c_str(),parts.nPort,0));
             Internet request(WinHttpOpenRequest(connection.h,L"GET",path.c_str(),nullptr,WINHTTP_NO_REFERER,
                                               WINHTTP_DEFAULT_ACCEPT_TYPES,WINHTTP_FLAG_SECURE));
-            if(!WinHttpSendRequest(request.h,WINHTTP_NO_ADDITIONAL_HEADERS,0,WINHTTP_NO_REQUEST_DATA,0,0,0)||
-               !WinHttpReceiveResponse(request.h,nullptr))throw std::runtime_error("network-response-"+std::to_string(GetLastError()));
+            if(control)control->Check();
+            if(!WinHttpSendRequest(request.h,WINHTTP_NO_ADDITIONAL_HEADERS,0,WINHTTP_NO_REQUEST_DATA,0,0,0))
+            {if(control)control->Check();throw std::runtime_error("network-send-"+std::to_string(GetLastError()));}
+            if(control)control->Check();
+            if(!WinHttpReceiveResponse(request.h,nullptr))
+            {if(control)control->Check();throw std::runtime_error("network-response-"+std::to_string(GetLastError()));}
+            if(control)control->Check();
             DWORD code{},len=sizeof(code);
             if(!WinHttpQueryHeaders(request.h,WINHTTP_QUERY_STATUS_CODE|WINHTTP_QUERY_FLAG_NUMBER,
                 WINHTTP_HEADER_NAME_BY_INDEX,&code,&len,WINHTTP_NO_HEADER_INDEX)||code!=200)
@@ -137,9 +143,12 @@ namespace gas::updates
             ULONGLONG last=0;
             while(true)
             {
+                if(control)control->Check();
                 if(GetTickCount64()>deadline)throw std::runtime_error("download-timeout");
                 DWORD got=0;
-                if(!WinHttpReadData(request.h,buffer.data(),static_cast<DWORD>(buffer.size()),&got))throw std::runtime_error("download-read-"+std::to_string(GetLastError()));
+                if(!WinHttpReadData(request.h,buffer.data(),static_cast<DWORD>(buffer.size()),&got))
+                {if(control)control->Check();throw std::runtime_error("download-read-"+std::to_string(GetLastError()));}
+                if(control)control->Check();
                 if(!got)break;
                 done+=got;
                 if(done>limit)throw std::runtime_error("download-limit");
@@ -156,16 +165,16 @@ namespace gas::updates
             if(progress)progress(status,1);
         }
 
-        std::string Text(std::wstring const& url,size_t limit=4*1024*1024)
+        std::string Text(std::wstring const& url,size_t limit=4*1024*1024,DownloadControl* control=nullptr)
         {
             std::string data;
-            ReadUrl(url,limit,25000,[&](char const* p,DWORD n){data.append(p,n);});
+            ReadUrl(url,limit,25000,[&](char const* p,DWORD n){data.append(p,n);},{},{},control);
             return data;
         }
 
-        std::wstring Checksum(std::wstring const& url)
+        std::wstring Checksum(std::wstring const& url,DownloadControl* control)
         {
-            auto data=Text(url,65536);
+            auto data=Text(url,65536,control);
             if(data.starts_with("\xEF\xBB\xBF"))data.erase(0,3);
             std::istringstream stream(data);
             std::string hash;
@@ -176,8 +185,9 @@ namespace gas::updates
         }
 
         std::optional<Package> FromRelease(JsonObject const& release,Kind kind,bool mirror,bool allowTest,
-                                           std::wstring const& exact)
+                                           std::wstring const& exact,DownloadControl* control)
         {
+            if(control)control->Check();
             auto tag=StringField(release,L"tag_name");
             if(!ParseVersion(tag)||BoolField(release,L"draft")||(!exact.empty()&&tag!=exact))
                 return {};
@@ -194,7 +204,7 @@ namespace gas::updates
                 if(idValue.ValueType()==JsonValueType::Number)id=std::to_wstring(static_cast<unsigned long long>(idValue.GetNumber()));
                 else if(idValue.ValueType()==JsonValueType::String)id=W(idValue.GetString());
                 if(id.empty()||id.find_first_not_of(L"0123456789")!=std::wstring::npos)return {};
-                auto response=JsonValue::Parse(winrt::to_hstring(Text(Api(kind,true)+L"/releases/"+id+L"/attach_files")));
+                auto response=JsonValue::Parse(winrt::to_hstring(Text(Api(kind,true)+L"/releases/"+id+L"/attach_files",4*1024*1024,control)));
                 if(response.ValueType()!=JsonValueType::Array)return {};
                 assets=response.GetArray();
             }
@@ -219,17 +229,17 @@ namespace gas::updates
             return p;
         }
 
-        std::optional<Package> Source(Kind kind,bool mirror,std::wstring const& exact,bool allowTest)
+        std::optional<Package> Source(Kind kind,bool mirror,std::wstring const& exact,bool allowTest,DownloadControl* control=nullptr)
         {
             auto base=Api(kind,mirror)+L"/releases";
             if(!exact.empty())
             {
                 if(!ParseVersion(exact))throw std::runtime_error("invalid-release-tag");
-                auto value=JsonValue::Parse(winrt::to_hstring(Text(base+L"/tags/"+exact)));
+                auto value=JsonValue::Parse(winrt::to_hstring(Text(base+L"/tags/"+exact,4*1024*1024,control)));
                 if(value.ValueType()!=JsonValueType::Object)return {};
-                return FromRelease(value.GetObject(),kind,mirror,allowTest,exact);
+                return FromRelease(value.GetObject(),kind,mirror,allowTest,exact,control);
             }
-            auto array=JsonArray::Parse(winrt::to_hstring(Text(base+L"?per_page=100")));
+            auto array=JsonArray::Parse(winrt::to_hstring(Text(base+L"?per_page=100",4*1024*1024,control)));
             // Sort metadata first, so a Gitee attachment query is made only for the newest eligible releases.
             std::vector<std::pair<Version,JsonObject>> ordered;
             for(auto const& item:array)
@@ -248,7 +258,8 @@ namespace gas::updates
             std::string error;
             for(auto const& [v,r]:ordered)
             {
-                try{if(auto p=FromRelease(r,kind,mirror,allowTest,{}))return p;}
+                try{if(auto p=FromRelease(r,kind,mirror,allowTest,{},control))return p;}
+                catch(DownloadCancelled const&){throw;}
                 catch(...){error=Failure();}
             }
             if(!error.empty())throw std::runtime_error(error);
@@ -256,10 +267,10 @@ namespace gas::updates
         }
 
         std::wstring Platform(bool mirror){return mirror?L"Gitee":L"GitHub";}
-        void DownloadOne(Package const& p,fs::path const& archive,Progress const& progress,std::wstring const& requiredHash)
+        void DownloadOne(Package const& p,fs::path const& archive,Progress const& progress,std::wstring const& requiredHash,DownloadControl* control)
         {
             progress(L"正在获取校验文件 · "+Platform(p.mirror),-1);
-            auto expected=Checksum(p.checksumUrl);
+            auto expected=Checksum(p.checksumUrl,control);
             if((!p.digest.empty()&&p.digest!=expected)||(!requiredHash.empty()&&requiredHash!=expected))
                 throw std::runtime_error("checksum-source-mismatch");
             progress(L"正在下载 "+p.name+L" · "+Platform(p.mirror),0);
@@ -269,12 +280,13 @@ namespace gas::updates
                 ReadUrl(p.url,512ull*1024*1024,600000,[&](char const* bytes,DWORD count){
                     output.write(bytes,count);
                     if(!output)throw std::runtime_error("download-write");
-                },progress,L"正在下载 · "+Platform(p.mirror));
+                },progress,L"正在下载 · "+Platform(p.mirror),control);
                 output.flush();
                 if(!output)throw std::runtime_error("download-write");
             }
             progress(L"正在校验 SHA-256…",-1);
             if(Sha256(archive)!=expected)throw std::runtime_error("checksum-mismatch");
+            if(control)control->Check();
         }
 
         std::wstring ModulePath()
@@ -407,20 +419,22 @@ namespace gas::updates
         return *a<*b?-1:*a>*b?1:0;
     }
 
-    std::optional<Package> FindPackage(Kind kind,std::wstring const& exactTag,bool allowTest,Progress const& progress)
+    std::optional<Package> FindPackage(Kind kind,std::wstring const& exactTag,bool allowTest,Progress const& progress,bool preferGitee,DownloadControl* control)
     {
         std::string errors;
-        for(bool mirror:{false,true})
+        for(bool mirror:{preferGitee,!preferGitee})
         {
+            if(control)control->Check();
             auto platform=Platform(mirror);
             if(progress)progress(L"正在检查 "+KindName(kind)+L" · "+platform,-1);
             std::string detail;
             try
             {
-                if(auto p=Source(kind,mirror,exactTag,allowTest))return p;
+                if(auto p=Source(kind,mirror,exactTag,allowTest,control))return p;
                 detail="没有完整的可下载发行包";
             }
-            catch(...){detail=Failure();}
+            catch(DownloadCancelled const&){throw;}
+            catch(...){if(control)control->Check();detail=Failure();}
             if(!errors.empty())errors+="; ";
             errors+=winrt::to_string(winrt::hstring(platform))+": "+detail;
         }
@@ -454,26 +468,89 @@ namespace gas::updates
         return value;
     }
 
-    void DownloadVerified(Package const& package,fs::path const& archive,Progress const& progress,std::wstring const& requiredHash)
+    void DownloadVerified(Package const& package,fs::path const& archive,Progress const& progress,std::wstring const& requiredHash,DownloadControl* control)
     {
         auto trusted=requiredHash.empty()?package.digest:requiredHash;
         std::string firstError;
-        try{DownloadOne(package,archive,progress,trusted);return;}
-        catch(...){firstError=Failure();std::error_code ec;fs::remove(archive,ec);}
+        try{DownloadOne(package,archive,progress,trusted,control);return;}
+        catch(...){firstError=Failure();std::error_code ec;fs::remove(archive,ec);if(control)control->Check();}
         auto secondPlatform=Platform(!package.mirror);
         progress(L"正在切换下载来源 · "+secondPlatform,-1);
         try
         {
-            auto alternate=Source(package.kind,!package.mirror,package.tag,TestTag(package.tag));
+            auto alternate=Source(package.kind,!package.mirror,package.tag,TestTag(package.tag),control);
             if(!alternate)throw std::runtime_error("没有对应版本的完整发行包");
-            DownloadOne(*alternate,archive,progress,trusted);
+            DownloadOne(*alternate,archive,progress,trusted,control);
         }
         catch(...)
         {
+            std::error_code ec;fs::remove(archive,ec);
+            if(control)control->Check();
             auto secondError=Failure();
             throw std::runtime_error(winrt::to_string(winrt::hstring(Platform(package.mirror)))+": "+firstError+
                 "; "+winrt::to_string(winrt::hstring(secondPlatform))+": "+secondError);
         }
+    }
+
+    fs::path UpdateWorkDirectory(fs::path const& root)
+    {
+        auto work=root/L"data"/L"updates";
+        RejectReparsePath(work);
+        fs::create_directories(work);
+        return work;
+    }
+
+    void RemoveFinishedStage(fs::path const& stage) noexcept
+    {
+        try
+        {
+            RejectReparsePath(stage);
+            if(!fs::is_directory(stage))return;
+            // Keep the marker until every other file has been removed.
+            auto marker=stage/L"complete";
+            std::ofstream mark(marker,std::ios::binary|std::ios::trunc);
+            mark<<"ok";mark.close();
+            if(!mark)return;
+            auto runner=stage/L"runner"/L"GenshinAccountSwitcher.exe";
+            if(fs::exists(runner))
+            {
+                HANDLE handle=CreateFileW(runner.c_str(),DELETE,0,nullptr,OPEN_EXISTING,FILE_ATTRIBUTE_NORMAL,nullptr);
+                if(handle==INVALID_HANDLE_VALUE)return;
+                CloseHandle(handle);
+            }
+            std::error_code ec;
+            for(auto const& e:fs::directory_iterator(stage))
+            {
+                if(e.path()==marker)continue;
+                RejectReparsePath(e.path());
+                fs::remove_all(e.path(),ec);
+                if(ec)return;
+            }
+            fs::remove(marker,ec);if(!ec)fs::remove(stage,ec);
+        }
+        catch(...){}
+    }
+
+    void CleanupFinishedUpdates(fs::path const& root) noexcept
+    {
+        try
+        {
+            for(auto const& dir:{root,root/L"data"/L"updates"})
+            {
+                RejectReparsePath(dir);
+                if(!fs::is_directory(dir))continue;
+                std::vector<fs::path> finished;
+                for(auto const& e:fs::directory_iterator(dir))
+                {
+                    auto name=e.path().filename().wstring();
+                    if(!(name.starts_with(L".app-update-")||name.starts_with(L".component-")))continue;
+                    if(e.is_directory()&&!e.is_symlink()&&fs::is_regular_file(e.path()/L"complete"))
+                        finished.push_back(e.path());
+                }
+                for(auto const& stage:finished)RemoveFinishedStage(stage);
+            }
+        }
+        catch(...){}
     }
 
     void RejectReparsePath(fs::path const& path)
@@ -507,18 +584,19 @@ namespace gas::updates
         progress(L"发行包解压完成",1);
     }
 
-    bool PrepareManagerUpdate(Package const& package,fs::path const& root,DWORD fpsPid,Progress const& progress)
+    bool PrepareManagerUpdate(Package const& package,fs::path const& root,DWORD fpsPid,Progress const& progress,DownloadControl* control)
     {
         if(package.kind!=Kind::Manager||CompareVersions(package.tag,gas::kAppVersion)<=0||GameRunning())
             throw std::runtime_error("update-not-applicable");
         GUID id{};if(FAILED(CoCreateGuid(&id)))throw std::runtime_error("update-stage");
         wchar_t guid[64]{};StringFromGUID2(id,guid,64);
-        auto stage=root/(L".app-update-"+std::wstring(guid));
+        auto stage=UpdateWorkDirectory(root)/(L".app-update-"+std::wstring(guid));
         RejectReparsePath(root);fs::create_directory(stage);
         try
         {
             auto archive=stage/L"package.zip";
-            DownloadVerified(package,archive,progress);
+            DownloadVerified(package,archive,progress,{},control);
+            if(control)control->Seal();
             auto extracted=stage/L"extracted";
             Extract(archive,extracted,progress);
             PackageFiles(extracted);
@@ -535,7 +613,7 @@ namespace gas::updates
             Launch(runner/L"GenshinAccountSwitcher.exe",L"--apply-update "+std::to_wstring(GetCurrentProcessId())+L" "+std::to_wstring(fpsPid));
             return true;
         }
-        catch(...){std::error_code ec;fs::remove_all(stage,ec);throw;}
+        catch(...){RemoveFinishedStage(stage);throw;}
     }
 
     bool IsApplyInvocation()
@@ -560,6 +638,7 @@ namespace gas::updates
             auto args=Arguments();
             auto runner=fs::path(ModulePath()).parent_path();
             stage=runner.parent_path();root=stage.parent_path();
+            if(root.filename()==L"updates"&&root.parent_path().filename()==L"data")root=root.parent_path().parent_path();
             if(runner.filename()!=L"runner"||!stage.filename().wstring().starts_with(L".app-update-")||
                args.size()!=4||args[1]!=L"--apply-update")throw std::runtime_error("update-context");
             RejectReparsePath(stage);

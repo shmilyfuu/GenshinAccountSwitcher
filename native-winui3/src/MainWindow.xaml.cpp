@@ -97,6 +97,9 @@ namespace winrt::GenshinAccountSwitcher::implementation
         {
             gas::diagnostics::TraceStartup("MainWindow.core-initialize.begin");
             m_core.Initialize();
+            m_preferGitee=m_core.PreferGitee();
+            GitHubSourceItem().IsChecked(!m_preferGitee);
+            GiteeSourceItem().IsChecked(m_preferGitee);
             gas::diagnostics::TraceStartup("MainWindow.core-initialize.complete");
             m_initialized = true;
             RefreshLaunchSettingsUi();
@@ -452,7 +455,8 @@ namespace winrt::GenshinAccountSwitcher::implementation
         ReShadeDownloadButton().IsEnabled(allowed && !m_updateChecking);
         FpsDownloadButton().IsEnabled(allowed && !m_updateChecking);
         ReShadeUpdateButton().IsEnabled(allowed && !m_updateChecking && ShadeUpdateAvailable());
-        CheckUpdateMenuItem().IsEnabled(m_initialized && !m_updateChecking && !m_installingComponent && !m_appExiting);
+        CheckUpdateMenuItem().IsEnabled(m_initialized && !m_updateChecking && !m_installingComponent && !m_operationBusy && !m_appExiting);
+        DownloadSourceMenu().IsEnabled(m_initialized && !m_updateChecking && !m_installingComponent && !m_operationBusy && !m_appExiting);
         CheckUpdateMenuItem().Text(ManagerUpdateAvailable() ? L"检查更新（发现新版本）" : L"检查更新");
         if (m_fpsControlsReady)
         {
@@ -492,6 +496,11 @@ namespace winrt::GenshinAccountSwitcher::implementation
     void MainWindow::OnMonitorTick(Microsoft::UI::Dispatching::DispatcherQueueTimer const&, IInspectable const&)
     {
         if (!m_initialized) return;
+        if(!m_operationBusy&&!m_installingComponent&&GetTickCount64()>=m_nextCleanup)
+        {
+            m_nextCleanup=GetTickCount64()+30000;
+            gas::updates::CleanupFinishedUpdates(m_core.BaseDirectory());
+        }
 
         bool running{};
         try { running = m_core.IsGameRunning(); }
@@ -1285,6 +1294,8 @@ namespace winrt::GenshinAccountSwitcher::implementation
             ~BusyGuard()
             {
                 owner->m_installingComponent = false;
+                owner->m_downloadControl.reset();
+                owner->CancelDownloadButton().Visibility(Visibility::Collapsed);
                 owner->m_operationBusy = false;
                 owner->ComponentProgress().Visibility(Visibility::Collapsed);
                 owner->RefreshLaunchSettingsUi();
@@ -1332,23 +1343,29 @@ namespace winrt::GenshinAccountSwitcher::implementation
             }
         }
         if (!fps) { StopReShadeWait(); m_reShadeRetryBlocked = false; }
+        auto control=std::make_shared<gas::updates::DownloadControl>();
+        m_downloadControl=control;
+        const bool preferGitee=m_preferGitee;
         ComponentProgress().Visibility(Visibility::Visible);
         SetComponentProgress(L"正在准备组件…",-1);
         auto queue = DispatcherQueue();
         auto weak = get_weak();
         winrt::apartment_context ui;
         co_await winrt::resume_background();
-        auto result = m_core.InstallComponent(fps, tag, [queue, weak](std::wstring const& status, double fraction)
+        auto result = m_core.InstallComponent(fps, tag, [queue, weak, control](std::wstring const& status, double fraction)
         {
-            queue.TryEnqueue([weak, status, fraction]()
+            queue.TryEnqueue([weak, status, fraction, control]()
             {
-                if (auto self = weak.get()) self->SetComponentProgress(status,fraction);
+                if (auto self = weak.get();self&&self->m_downloadControl==control) self->SetComponentProgress(status,fraction);
             });
-        });
+        },preferGitee,control.get());
         co_await ui;
         m_installingComponent = false;
+        m_downloadControl.reset();
+        CancelDownloadButton().Visibility(Visibility::Collapsed);
         ComponentProgress().Visibility(Visibility::Collapsed);
         SetStatus(result.message);
+        if (control->Cancelled()) co_return;
         if (!result.success) co_await ShowMessageAsync(L"组件安装失败", result.message);
         else
         {
@@ -1361,6 +1378,14 @@ namespace winrt::GenshinAccountSwitcher::implementation
     void MainWindow::SetComponentProgress(std::wstring const& status,double fraction)
     {
         ComponentProgress().Visibility(Visibility::Visible);
+        const bool cancellable=m_downloadControl&&m_downloadControl->CanCancel();
+        CancelDownloadButton().Visibility(cancellable?Visibility::Visible:Visibility::Collapsed);
+        if(m_downloadControl&&m_downloadControl->Cancelled())
+        {
+            ComponentProgressText().Text(L"正在取消下载并清理临时文件…");
+            ComponentProgressBar().IsIndeterminate(true);
+            return;
+        }
         ComponentProgressText().Text(H(status+(fraction<0?std::wstring{}:L" · "+std::to_wstring(static_cast<int>(fraction*100))+L"%")));
         ComponentProgressBar().IsIndeterminate(fraction<0);
         if(fraction>=0)ComponentProgressBar().Value(fraction*100);
@@ -1376,6 +1401,30 @@ namespace winrt::GenshinAccountSwitcher::implementation
         if(!m_shadeLatest||!m_localReShadeInstalled)return false;
         auto local=m_core.LocalReShadeRelease();
         return local.empty()||gas::updates::CompareVersions(m_shadeLatest->tag,local)>0;
+    }
+
+    void MainWindow::OnDownloadSourceClick(IInspectable const&, RoutedEventArgs const&)
+    {
+        const bool selected=GiteeSourceItem().IsChecked();
+        auto result=m_core.SetPreferGitee(selected);
+        if(result.success)
+        {
+            m_preferGitee=selected;
+            m_managerLatest.reset();
+            m_shadeLatest.reset();
+            m_lastOfferedManager.clear();
+        }
+        GitHubSourceItem().IsChecked(!m_preferGitee);
+        GiteeSourceItem().IsChecked(m_preferGitee);
+        UpdateButtonStates();
+        SetStatus(result.message);
+        if(result.success)CheckUpdatesAsync(false);
+    }
+
+    void MainWindow::OnCancelDownloadClick(IInspectable const&, RoutedEventArgs const&)
+    {
+        if(m_downloadControl&&m_downloadControl->Cancel())
+            SetComponentProgress(L"正在取消下载并清理临时文件…",-1);
     }
 
     void MainWindow::OnCheckUpdateClick(IInspectable const&, RoutedEventArgs const&)
@@ -1413,6 +1462,7 @@ namespace winrt::GenshinAccountSwitcher::implementation
         SetComponentProgress(L"正在检查软件及组件更新…",-1);
         std::optional<gas::updates::Package> app,shade;
         bool appOk=false,shadeOk=false;
+        const bool preferGitee=m_preferGitee;
         std::wstring appError,shadeError;
         auto queue=DispatcherQueue();
         auto weak=get_weak();
@@ -1423,13 +1473,13 @@ namespace winrt::GenshinAccountSwitcher::implementation
         try
         {
             const bool preview=std::wstring(gas::kAppVersion).find(L"-test.")!=std::wstring::npos;
-            app=gas::updates::FindPackage(gas::updates::Kind::Manager,{},preview,progress);
+            app=gas::updates::FindPackage(gas::updates::Kind::Manager,{},preview,progress,preferGitee);
             appOk=app.has_value();
         }catch(std::exception const& e){appError=winrt::to_hstring(e.what()).c_str();}
         catch(...){appError=L"版本查询异常";}
         try
         {
-            shade=gas::updates::FindPackage(gas::updates::Kind::Shade,{},false,progress);
+            shade=gas::updates::FindPackage(gas::updates::Kind::Shade,{},false,progress,preferGitee);
             shadeOk=shade.has_value();
         }catch(std::exception const& e){shadeError=winrt::to_hstring(e.what()).c_str();}
         catch(...){shadeError=L"版本查询异常";}
@@ -1477,6 +1527,8 @@ namespace winrt::GenshinAccountSwitcher::implementation
         m_operationBusy=true;m_installingComponent=true;
         UpdateButtonStates();
         StopReShadeWait();
+        auto control=std::make_shared<gas::updates::DownloadControl>();
+        m_downloadControl=control;
         SetComponentProgress(L"正在准备更新…",-1);
         auto queue=DispatcherQueue();
         auto weak=get_weak();
@@ -1488,14 +1540,16 @@ namespace winrt::GenshinAccountSwitcher::implementation
         co_await winrt::resume_background();
         try
         {
-            prepared=gas::updates::PrepareManagerUpdate(package,root,fpsPid,[queue,weak](std::wstring const& status,double fraction){
-                queue.TryEnqueue([weak,status,fraction]{if(auto self=weak.get())self->SetComponentProgress(status,fraction);});
-            });
+            prepared=gas::updates::PrepareManagerUpdate(package,root,fpsPid,[queue,weak,control](std::wstring const& status,double fraction){
+                queue.TryEnqueue([weak,status,fraction,control]{if(auto self=weak.get();self&&self->m_downloadControl==control)self->SetComponentProgress(status,fraction);});
+            },control.get());
         }
         catch(std::exception const& e){error=winrt::to_hstring(e.what()).c_str();}
         catch(...){error=L"update-error";}
         co_await ui;
         m_installingComponent=false;
+        m_downloadControl.reset();
+        CancelDownloadButton().Visibility(Visibility::Collapsed);
         if(prepared)
         {
             SetComponentProgress(L"正在交接安装程序…",1);
@@ -1506,6 +1560,7 @@ namespace winrt::GenshinAccountSwitcher::implementation
         ComponentProgress().Visibility(Visibility::Collapsed);
         m_reShadeRetryBlocked=false;
         UpdateButtonStates();
+        if(control->Cancelled()){SetStatus(L"下载已取消。");co_return;}
         co_await ShowMessageAsync(L"更新失败",L"更新未完成："+error);
     }
 

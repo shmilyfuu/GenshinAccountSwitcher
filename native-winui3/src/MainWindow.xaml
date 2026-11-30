@@ -56,6 +56,10 @@
                             </MenuFlyout.MenuFlyoutPresenterStyle>
                             <MenuFlyoutItem Text="刷新状态" Click="OnRefreshClick" />
                             <MenuFlyoutItem x:Name="CheckUpdateMenuItem" Text="检查更新" IsEnabled="False" Click="OnCheckUpdateClick" />
+                            <MenuFlyoutSubItem x:Name="DownloadSourceMenu" Text="下载来源">
+                                <RadioMenuFlyoutItem x:Name="GitHubSourceItem" Text="GitHub" GroupName="DownloadSource" IsChecked="True" Click="OnDownloadSourceClick"/>
+                                <RadioMenuFlyoutItem x:Name="GiteeSourceItem" Text="Gitee" GroupName="DownloadSource" Click="OnDownloadSourceClick"/>
+                            </MenuFlyoutSubItem>
                             <MenuFlyoutSeparator />
                             <MenuFlyoutItem x:Name="UpdateMenuItem" Text="更新所选账号登录态" Click="OnUpdateClick" />
                             <MenuFlyoutItem x:Name="RenameMenuItem" Text="重命名所选账号" Click="OnRenameClick" />
@@ -343,13 +347,17 @@
                            VerticalAlignment="Center" TextWrapping="Wrap" Visibility="Visible"/>
                 <Grid x:Name="ComponentProgress" Visibility="Collapsed"
                       Background="{ThemeResource ApplicationPageBackgroundThemeBrush}"
-                      IsHitTestVisible="False">
-                    <StackPanel Spacing="4" VerticalAlignment="Center">
+                      >
+                    <Grid ColumnSpacing="10">
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                        <StackPanel Spacing="4" VerticalAlignment="Center">
                         <TextBlock x:Name="ComponentProgressText"
                                    Style="{StaticResource CaptionTextBlockStyle}"
                                    TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"/>
                         <ProgressBar x:Name="ComponentProgressBar" Minimum="0" Maximum="100" IsIndeterminate="True"/>
-                    </StackPanel>
+                        </StackPanel>
+                        <Button x:Name="CancelDownloadButton" Grid.Column="1" Content="取消" Padding="10,4" VerticalAlignment="Center" Visibility="Collapsed" Click="OnCancelDownloadClick"/>
+                    </Grid>
                 </Grid>
             </Grid>
 
