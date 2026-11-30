@@ -449,7 +449,7 @@ namespace winrt::GenshinAccountSwitcher::implementation
         SwitchButton().IsEnabled(selected && allowed);
         SwitchLaunchButton().IsEnabled(allowed);
         GamePathBrowseButton().IsEnabled(allowed);
-        ReShadeToggle().IsEnabled(allowed && (m_localReShadeInstalled || ReShadeToggle().IsOn()));
+        ReShadeToggle().IsEnabled(allowed && m_localReShadeInstalled);
         ReShadeAutoWaitToggle().IsEnabled(allowed && m_reShadeEnabled && m_localReShadeInstalled);
         ReShadeManageButton().IsEnabled(m_initialized);
         ReShadeDownloadButton().IsEnabled(allowed && !m_updateChecking);
@@ -462,9 +462,9 @@ namespace winrt::GenshinAccountSwitcher::implementation
         CheckUpdateMenuItem().Text(ManagerUpdateAvailable() ? L"检查更新（发现新版本）" : L"检查更新");
         if (m_fpsControlsReady)
         {
-            FpsToggle().IsEnabled(!m_operationBusy && (m_fpsComponentInstalled || m_fpsEnabled));
-            FpsNumber().IsEnabled(!m_operationBusy && m_fpsEnabled && m_fpsComponentInstalled);
-            FpsSlider().IsEnabled(!m_operationBusy && m_fpsEnabled && m_fpsComponentInstalled);
+            FpsToggle().IsEnabled(!m_operationBusy && m_componentsChecked && m_fpsComponentInstalled);
+            FpsNumber().IsEnabled(!m_operationBusy && m_componentsChecked && m_fpsEnabled && m_fpsComponentInstalled);
+            FpsSlider().IsEnabled(!m_operationBusy && m_componentsChecked && m_fpsEnabled && m_fpsComponentInstalled);
         }
         UpdateMenuItem().IsEnabled(selected && allowed);
         RenameMenuItem().IsEnabled(selected && !m_operationBusy && !m_settlementRunning);
@@ -1079,6 +1079,7 @@ namespace winrt::GenshinAccountSwitcher::implementation
 
             const auto fpsMissing = m_core.FpsMissingFiles();
             m_fpsComponentInstalled = fpsMissing.empty() && m_fpsIntegrityIssue.empty();
+            if (!m_fpsComponentInstalled) DisableUnavailableFps();
             FpsComponentText().Text(H(m_fpsComponentInstalled ? L"组件已安装" : fpsMissing.empty() ? m_fpsIntegrityIssue : L"缺少文件：\n" + fpsMissing));
             FpsDownloadButton().Content(box_value(m_fpsComponentInstalled ? L"重新下载" : L"下载 / 修复"));
             const auto missing = m_core.LocalReShadeMissingFiles();
@@ -1086,6 +1087,7 @@ namespace winrt::GenshinAccountSwitcher::implementation
             ReShadeDownloadButton().Content(box_value(m_localReShadeInstalled ? L"重新下载" : L"下载 / 修复"));
             m_reShadeEnabled = m_core.LocalReShadeEnabled();
             m_reShadeAutoWait = m_core.LocalReShadeAutoWait();
+            if (!m_localReShadeInstalled) DisableUnavailableReShade();
             ReShadeToggle().IsOn(m_reShadeEnabled);
             ReShadeAutoWaitToggle().IsOn(m_reShadeEnabled && m_reShadeAutoWait);
             ReShadeToggleStateText().Text(m_reShadeEnabled ? L"已启用" : L"已关闭");
@@ -1103,15 +1105,34 @@ namespace winrt::GenshinAccountSwitcher::implementation
         catch (...)
         {
             m_localReShadeInstalled = false;
+            DisableUnavailableReShade();
+            ReShadeToggle().IsOn(false);
+            ReShadeAutoWaitToggle().IsOn(false);
+            ReShadeToggleStateText().Text(L"已关闭");
+            ReShadeAutoWaitStateText().Text(L"已关闭");
             ReShadeVersionText().Text(L"无法读取框架状态");
         }
         m_refreshingReShade = false;
         UpdateButtonStates();
     }
 
+    void MainWindow::DisableUnavailableReShade()
+    {
+        // Persist both settings as a single transaction when the component is unavailable.
+        if (m_reShadeEnabled || m_reShadeAutoWait)
+        {
+            auto result=m_core.SetLocalReShadeEnabled(false, true);
+            if (!result.success) SetStatus(result.message);
+        }
+        m_reShadeEnabled=false;
+        m_reShadeAutoWait=false;
+        StopReShadeWait();
+    }
+
     void MainWindow::OnReShadeToggleChanged(IInspectable const&, RoutedEventArgs const&)
     {
         if (!m_initialized || m_refreshingReShade) return;
+        if (!m_localReShadeInstalled || !m_componentsChecked) { RefreshLaunchSettingsUi(); return; }
         auto result = m_core.SetLocalReShadeEnabled(ReShadeToggle().IsOn());
         m_reShadeRetryBlocked = false;
         if (result.success && !ReShadeToggle().IsOn()) StopReShadeWait();
@@ -1169,6 +1190,13 @@ namespace winrt::GenshinAccountSwitcher::implementation
         }
         catch (...) { result = gas::OperationResult::Fail(L"ReShade 初始化失败。"); }
         m_reShadeStarting = false;
+        if (!m_reShadeEnabled || !m_localReShadeInstalled)
+        {
+            if (process && !m_core.IsGameRunning()) m_core.StopCompanion(process);
+            m_reShadeError=L"ReShade 已关闭或组件不完整。";
+            UpdateButtonStates();
+            co_return false;
+        }
         if (!result.success || !process)
         {
             if (process) m_core.StopCompanion(process);
@@ -1201,6 +1229,8 @@ namespace winrt::GenshinAccountSwitcher::implementation
         if (!m_initialized || m_appExiting || m_reShadeStarting) return;
         try
         {
+            if (m_localReShadeInstalled && !m_operationBusy && !m_core.LocalReShadeMissingFiles().empty())
+                RefreshLaunchSettingsUi();
             const bool running = m_core.IsGameRunning();
             const bool automatic = m_reShadeEnabled && m_reShadeAutoWait;
             if (running)
@@ -1240,6 +1270,7 @@ namespace winrt::GenshinAccountSwitcher::implementation
     void MainWindow::OnReShadeAutoWaitChanged(IInspectable const&, RoutedEventArgs const&)
     {
         if (!m_initialized || m_refreshingReShade) return;
+        if (!m_localReShadeInstalled || !m_componentsChecked || !m_reShadeEnabled) { RefreshLaunchSettingsUi(); return; }
         const bool enabled = ReShadeAutoWaitToggle().IsOn();
         auto result = m_core.SetLocalReShadeAutoWait(enabled);
         if (result.success)
@@ -1471,6 +1502,11 @@ namespace winrt::GenshinAccountSwitcher::implementation
         {
             m_fpsIntegrityIssue=local.first;
             m_shadeIntegrityIssue=local.second;
+        }
+        else
+        {
+            m_fpsIntegrityIssue=L"帧率组件校验失败";
+            m_shadeIntegrityIssue=L"OpenHoYoShade 校验失败";
         }
         m_componentsChecked=true;
         RefreshLaunchSettingsUi();

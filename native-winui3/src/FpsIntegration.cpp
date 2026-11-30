@@ -44,6 +44,7 @@ namespace winrt::GenshinAccountSwitcher::implementation
             m_fpsTarget = 120;
         }
         gas::diagnostics::TraceStartup("Fps.config-read.complete");
+        if (!m_fpsComponentInstalled) DisableUnavailableFps();
 
         gas::diagnostics::TraceStartup("Fps.inputs-set.begin");
         UpdateFpsInputs();
@@ -101,6 +102,17 @@ namespace winrt::GenshinAccountSwitcher::implementation
         }
     }
 
+    void MainWindow::DisableUnavailableFps()
+    {
+        if (m_fpsEnabled)
+        {
+            m_fpsEnabled=false;
+            m_fpsRestartPending=false;
+            SaveFpsSettings();
+        }
+        if (m_fpsControlsReady) UpdateFpsInputs();
+    }
+
     void MainWindow::UpdateFpsInputs()
     {
         m_syncingFpsControls = true;
@@ -108,14 +120,20 @@ namespace winrt::GenshinAccountSwitcher::implementation
         FpsToggleStateText().Text(m_fpsEnabled ? L"已启用" : L"已关闭");
         FpsNumber().Value(static_cast<double>(m_fpsTarget));
         FpsSlider().Value(static_cast<double>(m_fpsTarget));
-        FpsNumber().IsEnabled(m_fpsEnabled && m_fpsComponentInstalled && !m_operationBusy);
-        FpsSlider().IsEnabled(m_fpsEnabled && m_fpsComponentInstalled && !m_operationBusy);
+        FpsNumber().IsEnabled(m_componentsChecked && m_fpsEnabled && m_fpsComponentInstalled && !m_operationBusy);
+        FpsSlider().IsEnabled(m_componentsChecked && m_fpsEnabled && m_fpsComponentInstalled && !m_operationBusy);
         m_syncingFpsControls = false;
     }
 
     void MainWindow::OnFpsToggleChanged(IInspectable const&, RoutedEventArgs const&)
     {
         if (!m_fpsControlsReady || m_syncingFpsControls) return;
+        if (!m_componentsChecked || !m_fpsComponentInstalled)
+        {
+            DisableUnavailableFps();
+            UpdateFpsInputs();
+            return;
+        }
         m_fpsEnabled = FpsToggle().IsOn();
         UpdateFpsInputs();
         SaveFpsSettings();
@@ -215,8 +233,11 @@ namespace winrt::GenshinAccountSwitcher::implementation
             return;
         }
 
-        if (!m_core.FpsMissingFiles().empty())
+        if (m_fpsComponentInstalled && !m_operationBusy && !m_core.FpsMissingFiles().empty())
+            RefreshLaunchSettingsUi();
+        if (!m_fpsComponentInstalled)
         {
+            DisableUnavailableFps();
             SetFpsStatus(L"帧率组件文件不完整，请下载修复");
             return;
         }

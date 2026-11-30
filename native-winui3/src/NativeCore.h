@@ -11,7 +11,7 @@
 
 namespace gas
 {
-    inline constexpr wchar_t kAppVersion[] = L"v1.2.2";
+    inline constexpr wchar_t kAppVersion[] = L"v1.2.3";
 
     struct RegistryValueBlob
     {
@@ -135,7 +135,7 @@ namespace gas
         bool LocalReShadeAutoWait() const;
         OperationResult SetLocalReShadeAutoWait(bool enabled);
         std::wstring LocalReShadeVersion() const;
-        OperationResult SetLocalReShadeEnabled(bool enabled);
+        OperationResult SetLocalReShadeEnabled(bool enabled, bool resetAutoWait = false);
         CompanionSettings GetLocalReShadeSettings() const;
         OperationResult StartCompanion(CompanionSettings const& companion, winrt::handle& process) const;
         void StopCompanion(winrt::handle& process) const noexcept;

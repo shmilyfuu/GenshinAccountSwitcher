@@ -934,7 +934,7 @@ namespace gas
         return result;
     }
 
-    OperationResult AppCore::SetLocalReShadeEnabled(bool enabled)
+    OperationResult AppCore::SetLocalReShadeEnabled(bool enabled, bool resetAutoWait)
     {
         try
         {
@@ -946,6 +946,7 @@ namespace gas
             }
             auto settings = LoadSettings();
             settings.localReShadeEnabled = enabled;
+            if (!enabled && resetAutoWait) settings.localReShadeAutoWait=false;
             SaveSettings(settings);
             return OperationResult::Ok(enabled ? L"本地 ReShade 已启用。" : L"本地 ReShade 已关闭。");
         }

@@ -136,6 +136,8 @@ namespace winrt::GenshinAccountSwitcher::implementation
         bool ShadeUpdateAvailable() const;
         bool ManagerUpdateAvailable() const;
         void RefreshLaunchSettingsUi();
+        void DisableUnavailableFps();
+        void DisableUnavailableReShade();
         winrt::Windows::Foundation::IAsyncOperation<bool> EnsureReShadeReadyAsync();
         winrt::fire_and_forget ArmReShadeAsync();
         void OnReShadeTick(Microsoft::UI::Dispatching::DispatcherQueueTimer const&, IInspectable const&);
