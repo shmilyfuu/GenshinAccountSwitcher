@@ -28,20 +28,6 @@ namespace
         return SolidColorBrush(Color{ a, r, g, b });
     }
 
-    constexpr double kUidColumnWidth = 92.0;
-    constexpr double kStatusColumnWidth = 64.0;
-
-    Brush ThemeBrush(wchar_t const* key, Brush const& fallback)
-    {
-        try
-        {
-            auto candidate = Application::Current().Resources().TryLookup(box_value(key));
-            if (auto brush = candidate.try_as<Brush>()) return brush;
-        }
-        catch (...) {}
-        return fallback;
-    }
-
     Thickness MakeThickness(double l, double t, double r, double b)
     {
         return Thickness{ l, t, r, b };
@@ -309,6 +295,10 @@ namespace winrt::GenshinAccountSwitcher::implementation
             bool showAdd = m_currentState.hasAdl &&
                 (m_currentState.matchKind == gas::CurrentMatchKind::None);
             AddButton().Visibility(showAdd ? Visibility::Visible : Visibility::Collapsed);
+            const bool currentSaved = m_currentState.accountIndex >= 0 &&
+                (m_currentState.matchKind == gas::CurrentMatchKind::ExactCredential ||
+                 m_currentState.matchKind == gas::CurrentMatchKind::UniqueUidCredentialChanged);
+            CurrentAccountBadge().Visibility(currentSaved ? Visibility::Visible : Visibility::Collapsed);
 
             AccountCountText().Text(H(std::to_wstring(accounts.size()) + L" 个"));
             if (m_selectedIndex >= static_cast<int>(accounts.size())) m_selectedIndex = -1;
@@ -316,7 +306,6 @@ namespace winrt::GenshinAccountSwitcher::implementation
                 m_selectedIndex = m_currentState.accountIndex;
 
             if (rebuildAccounts) RebuildAccounts();
-            else UpdateAccountVisuals();
 
             UpdateButtonStates();
             if (showRefreshStatus) SetStatus(L"状态已刷新。");
@@ -327,30 +316,27 @@ namespace winrt::GenshinAccountSwitcher::implementation
         }
     }
 
-    MainWindow::AccountVisual MainWindow::BuildAccountVisual(int index)
+    ListViewItem MainWindow::BuildAccountItem(int index)
     {
         auto const& account = m_core.Accounts().at(static_cast<size_t>(index));
-        AccountVisual v;
-        v.item = ListViewItem();
-        v.item.HorizontalContentAlignment(HorizontalAlignment::Stretch);
-        v.item.MinHeight(48);
-        v.item.Padding(Thickness{ 0, 0, 0, 0 });
+        ListViewItem item;
+        item.HorizontalContentAlignment(HorizontalAlignment::Stretch);
+        item.MinHeight(48);
+        item.Padding(Thickness{ 0, 0, 0, 0 });
 
-        v.card = Border();
-        v.card.CornerRadius(CornerRadius{ 4, 4, 4, 4 });
-        v.card.BorderThickness(Thickness{ 0 });
-        v.card.Padding(MakeThickness(16, 0, 16, 0));
-        v.card.Background(MakeBrush(0x00, 0, 0, 0));
+        Border card;
+        card.CornerRadius(CornerRadius{ 4, 4, 4, 4 });
+        card.BorderThickness(Thickness{ 0 });
+        card.Padding(MakeThickness(16, 0, 16, 0));
+        card.Background(MakeBrush(0x00, 0, 0, 0));
 
         Grid row;
         row.Height(48);
         row.ColumnSpacing(16);
         ColumnDefinition c0; c0.Width(GridLength{ 1, GridUnitType::Star });
-        ColumnDefinition c1; c1.Width(GridLength{ kUidColumnWidth, GridUnitType::Pixel });
-        ColumnDefinition c2; c2.Width(GridLength{ kStatusColumnWidth, GridUnitType::Pixel });
+        ColumnDefinition c1; c1.Width(GridLength{ 1, GridUnitType::Auto });
         row.ColumnDefinitions().Append(c0);
         row.ColumnDefinitions().Append(c1);
-        row.ColumnDefinitions().Append(c2);
 
         TextBlock name;
         name.Text(H(account.name));
@@ -368,69 +354,29 @@ namespace winrt::GenshinAccountSwitcher::implementation
         uid.VerticalAlignment(VerticalAlignment::Center);
         uid.HorizontalAlignment(HorizontalAlignment::Right);
         uid.TextAlignment(TextAlignment::Right);
-        uid.TextTrimming(TextTrimming::None);
         Grid::SetColumn(uid, 1);
         row.Children().Append(uid);
 
-        v.badge = Border();
-        v.badge.CornerRadius(CornerRadius{ 4, 4, 4, 4 });
-        v.badge.Padding(MakeThickness(6, 2, 6, 2));
-        v.badge.Margin(Thickness{ 0, 0, 0, 0 });
-        v.badge.Background(ThemeBrush(L"SubtleFillColorSecondaryBrush", MakeBrush(0xFF, 0x32, 0x32, 0x32)));
-        v.badge.HorizontalAlignment(HorizontalAlignment::Right);
-        v.badge.VerticalAlignment(VerticalAlignment::Center);
-        v.badge.Visibility(Visibility::Collapsed);
-
-        v.badgeText = TextBlock();
-        v.badgeText.FontSize(11);
-        v.badgeText.Opacity(1.0);
-        v.badgeText.Foreground(ThemeBrush(L"AccentTextFillColorPrimaryBrush", MakeBrush(0xFF, 0x60, 0xCD, 0xFF)));
-        v.badgeText.Text(L"当前账号");
-        v.badge.Child(v.badgeText);
-        Grid::SetColumn(v.badge, 2);
-        row.Children().Append(v.badge);
-
-        v.card.Child(row);
-        v.item.Content(v.card);
-        return v;
+        card.Child(row);
+        item.Content(card);
+        return item;
     }
 
     void MainWindow::RebuildAccounts()
     {
         m_rebuildingAccounts = true;
         AccountsList().Items().Clear();
-        m_visuals.clear();
-
         for (int i = 0; i < static_cast<int>(m_core.Accounts().size()); ++i)
-        {
-            auto visual = BuildAccountVisual(i);
-            AccountsList().Items().Append(visual.item);
-            m_visuals.push_back(std::move(visual));
-        }
+            AccountsList().Items().Append(BuildAccountItem(i));
 
         AccountsList().SelectedIndex(m_selectedIndex);
         m_rebuildingAccounts = false;
-        UpdateAccountVisuals();
-    }
-
-    void MainWindow::UpdateAccountVisuals()
-    {
-        for (int i = 0; i < static_cast<int>(m_visuals.size()); ++i)
-        {
-            auto& visual = m_visuals[static_cast<size_t>(i)];
-            bool current = i == m_currentState.accountIndex &&
-                (m_currentState.matchKind == gas::CurrentMatchKind::ExactCredential ||
-                 m_currentState.matchKind == gas::CurrentMatchKind::UniqueUidCredentialChanged);
-
-            visual.badge.Visibility(current ? Visibility::Visible : Visibility::Collapsed);
-        }
     }
 
     void MainWindow::OnAccountSelectionChanged(IInspectable const&, SelectionChangedEventArgs const&)
     {
         if (m_rebuildingAccounts) return;
         m_selectedIndex = AccountsList().SelectedIndex();
-        UpdateAccountVisuals();
         UpdateButtonStates();
     }
 

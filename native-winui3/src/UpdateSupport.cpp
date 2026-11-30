@@ -6,6 +6,7 @@
 #include <shellapi.h>
 #include <tlhelp32.h>
 #include <microsoft.ui.xaml.window.h>
+#include <dwmapi.h>
 #include <algorithm>
 #include <array>
 #include <fstream>
@@ -18,6 +19,7 @@
 #pragma comment(lib, "Winhttp.lib")
 #pragma comment(lib, "Advapi32.lib")
 #pragma comment(lib, "Shell32.lib")
+#pragma comment(lib, "Dwmapi.lib")
 
 namespace fs = std::filesystem;
 using namespace winrt::Windows::Data::Json;
@@ -713,25 +715,48 @@ namespace gas::updates
         using namespace winrt::Microsoft::UI::Xaml::Controls;
         window=Window();
         window.Title(L"原神账号管理 · 更新");
-        StackPanel panel;
-        panel.RequestedTheme(ElementTheme::Dark);
-        panel.Padding(Thickness{24,24,24,24});panel.Spacing(16);
-        TextBlock title;title.Text(L"正在安装更新");title.FontSize(22);
-        TextBlock status;status.Text(L"正在等待程序退出…");status.TextWrapping(TextWrapping::Wrap);
-        ProgressBar bar;bar.Minimum(0);bar.Maximum(100);bar.IsIndeterminate(true);
-        Button close;close.Content(winrt::box_value(L"关闭"));close.HorizontalAlignment(HorizontalAlignment::Right);close.IsEnabled(false);
+        auto panel=winrt::Microsoft::UI::Xaml::Markup::XamlReader::Load(LR"XAML(
+<Border xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        RequestedTheme="Dark"
+        Background="{ThemeResource ApplicationPageBackgroundThemeBrush}"
+        Padding="24">
+    <Grid RowSpacing="16">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+        <TextBlock Text="正在安装更新" Style="{StaticResource TitleTextBlockStyle}" FontSize="24"/>
+        <StackPanel Grid.Row="1" Spacing="12" VerticalAlignment="Top">
+            <TextBlock x:Name="UpdateStatus" Text="正在等待程序退出…"
+                       Style="{StaticResource BodyTextBlockStyle}" TextWrapping="Wrap"/>
+            <ProgressBar x:Name="UpdateProgress" Minimum="0" Maximum="100" IsIndeterminate="True"/>
+        </StackPanel>
+        <Button x:Name="UpdateClose" Grid.Row="2" Content="关闭" MinWidth="88"
+                HorizontalAlignment="Right" IsEnabled="False"/>
+    </Grid>
+</Border>
+)XAML").as<Border>();
+        auto status=panel.FindName(L"UpdateStatus").as<TextBlock>();
+        auto bar=panel.FindName(L"UpdateProgress").as<ProgressBar>();
+        auto close=panel.FindName(L"UpdateClose").as<Button>();
         close.Click([](auto const&,auto const&){Application::Current().Exit();});
-        panel.Children().Append(title);panel.Children().Append(status);panel.Children().Append(bar);panel.Children().Append(close);
         window.Content(panel);
         window.AppWindow().Closing([close](auto const&, auto const& args){ if(!close.IsEnabled()) args.Cancel(true); });
         HWND hwnd{};window.as<::IWindowNative>()->get_WindowHandle(&hwnd);
         if(hwnd)
         {
+            BOOL dark=TRUE;
+            DwmSetWindowAttribute(hwnd,DWMWA_USE_IMMERSIVE_DARK_MODE,&dark,sizeof(dark));
             auto style=GetWindowLongPtrW(hwnd,GWL_STYLE);
-            style&=~static_cast<LONG_PTR>(WS_THICKFRAME|WS_MAXIMIZEBOX|WS_SYSMENU);
+            style&=~static_cast<LONG_PTR>(WS_THICKFRAME|WS_MAXIMIZEBOX|WS_MINIMIZEBOX);
             SetWindowLongPtrW(hwnd,GWL_STYLE,style);
-            auto dpi=GetDpiForWindow(hwnd);
-            SetWindowPos(hwnd,nullptr,0,0,MulDiv(500,dpi,96),MulDiv(270,dpi,96),
+            const auto dpi=GetDpiForWindow(hwnd);
+            RECT rect{0,0,MulDiv(460,dpi,96),MulDiv(220,dpi,96)};
+            AdjustWindowRectExForDpi(&rect,static_cast<DWORD>(style),FALSE,
+                                    static_cast<DWORD>(GetWindowLongPtrW(hwnd,GWL_EXSTYLE)),dpi);
+            SetWindowPos(hwnd,nullptr,0,0,rect.right-rect.left,rect.bottom-rect.top,
                          SWP_NOMOVE|SWP_NOZORDER|SWP_FRAMECHANGED);
         }
         window.Activate();

@@ -36,19 +36,10 @@ namespace winrt::GenshinAccountSwitcher::implementation
         void OnOpenLogClick(IInspectable const&, Microsoft::UI::Xaml::RoutedEventArgs const&);
 
     private:
-        struct AccountVisual
-        {
-            Microsoft::UI::Xaml::Controls::ListViewItem item{ nullptr };
-            Microsoft::UI::Xaml::Controls::Border card{ nullptr };
-            Microsoft::UI::Xaml::Controls::Border badge{ nullptr };
-            Microsoft::UI::Xaml::Controls::TextBlock badgeText{ nullptr };
-        };
-
         gas::AppCore m_core;
         gas::CurrentState m_currentState;
         gas::RegistrySnapshot m_lastRenderedSnapshot{};
         bool m_haveRenderedSnapshot{ false };
-        std::vector<AccountVisual> m_visuals;
         int m_selectedIndex{ -1 };
         bool m_initialized{ false };
         bool m_firstActivation{ true };
@@ -124,8 +115,7 @@ namespace winrt::GenshinAccountSwitcher::implementation
         void RefreshUi(bool rebuildAccounts = true, bool showRefreshStatus = false);
         gas::CurrentState ClassifyProbe(gas::CurrentProbe const& probe, bool gameRunning);
         void RebuildAccounts();
-        AccountVisual BuildAccountVisual(int index);
-        void UpdateAccountVisuals();
+        Microsoft::UI::Xaml::Controls::ListViewItem BuildAccountItem(int index);
         void UpdateButtonStates();
         bool IsInteractionBlocked() const;
         winrt::fire_and_forget LaunchGameFromUi();

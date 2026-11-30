@@ -19,7 +19,7 @@
             </Grid.RowDefinitions>
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*"/>
-                <ColumnDefinition Width="1.15*"/>
+                <ColumnDefinition Width="*"/>
             </Grid.ColumnDefinitions>
             <Grid Grid.Row="0" Grid.ColumnSpan="2" Margin="0,0,0,12">
                 <Grid.ColumnDefinitions>
@@ -80,7 +80,7 @@
                     <RowDefinition Height="*"/>
                 </Grid.RowDefinitions>
             <StackPanel Grid.Row="0" Spacing="8" Margin="0,0,0,12">
-                <TextBlock Text="当前账号"
+                <TextBlock Text="账号区域"
                            Style="{StaticResource BodyStrongTextBlockStyle}" />
 
                 <Border Background="{ThemeResource ControlFillColorDefaultBrush}"
@@ -99,6 +99,7 @@
                                     VerticalAlignment="Center">
                             <TextBlock x:Name="CurrentAccountText"
                                        Text="正在读取…"
+                                       TextTrimming="CharacterEllipsis"
                                        Style="{StaticResource SubtitleTextBlockStyle}" />
                             <TextBlock x:Name="CurrentUidText"
                                        Text="UID —"
@@ -106,6 +107,17 @@
                                        Opacity="0.72" />
                         </StackPanel>
 
+                        <Border x:Name="CurrentAccountBadge"
+                                Grid.Column="1"
+                                Background="{ThemeResource SubtleFillColorSecondaryBrush}"
+                                CornerRadius="{ThemeResource ControlCornerRadius}"
+                                Padding="6,2"
+                                HorizontalAlignment="Right"
+                                VerticalAlignment="Center"
+                                Visibility="Collapsed">
+                            <TextBlock Text="当前账号" FontSize="11"
+                                       Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}"/>
+                        </Border>
                         <Button x:Name="AddButton"
                                 Grid.Column="1"
                                 Content="添加当前账号"
@@ -146,9 +158,15 @@
             </Grid>
 
             </Grid>
-            <ScrollViewer Grid.Row="1" Grid.Column="1" VerticalScrollBarVisibility="Auto"
-                          HorizontalScrollBarVisibility="Disabled">
-                <StackPanel Spacing="12" Padding="0,0,4,0">
+            <Grid Grid.Row="1" Grid.Column="1" RowSpacing="8">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="*"/>
+                </Grid.RowDefinitions>
+                <TextBlock Text="功能区域" Style="{StaticResource BodyStrongTextBlockStyle}"/>
+                <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto"
+                              HorizontalScrollBarVisibility="Disabled">
+                <StackPanel Spacing="12">
                     <Expander x:Name="GameDirectoryExpander" HorizontalAlignment="Stretch"
                               HorizontalContentAlignment="Stretch" IsExpanded="False">
                         <Expander.Header>
@@ -335,7 +353,8 @@
                         </StackPanel>
                     </Border>
                 </StackPanel>
-            </ScrollViewer>
+                </ScrollViewer>
+            </Grid>
             <Button x:Name="SwitchButton" Grid.Row="2" Content="切换账号" Margin="0,12,0,0"
                     Style="{StaticResource AccentButtonStyle}" HorizontalAlignment="Stretch" Click="OnSwitchClick"/>
             <Button x:Name="SwitchLaunchButton" Grid.Row="2" Grid.Column="1" Content="启动游戏" Margin="0,12,0,0"

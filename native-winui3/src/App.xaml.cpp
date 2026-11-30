@@ -27,7 +27,7 @@ namespace
         UINT dpi = GetDpiForWindow(hwnd);
         double scale = static_cast<double>(dpi) / 96.0;
         RECT rect{ 0, 0,
-            static_cast<LONG>(std::lround(780.0 * scale)),
+            static_cast<LONG>(std::lround(700.0 * scale)),
             static_cast<LONG>(std::lround(760.0 * scale)) };
         auto exStyle = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
 
@@ -67,7 +67,7 @@ namespace
             HWND hwnd{};
             window.as<::IWindowNative>()->get_WindowHandle(&hwnd);
             RECT client{};
-            float width = 780.0f, height = 760.0f;
+            float width = 700.0f, height = 760.0f;
             if (hwnd && GetClientRect(hwnd, &client))
             {
                 const auto dpi = GetDpiForWindow(hwnd);
