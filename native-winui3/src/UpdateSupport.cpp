@@ -631,7 +631,7 @@ namespace gas::updates
         winrt::apartment_context ui;
         fs::path root,stage;
         std::wstring error;
-        bool success=false;
+        bool success=false, validatedContext=false;
         co_await winrt::resume_background();
         try
         {
@@ -642,6 +642,7 @@ namespace gas::updates
             if(runner.filename()!=L"runner"||!stage.filename().wstring().starts_with(L".app-update-")||
                args.size()!=4||args[1]!=L"--apply-update")throw std::runtime_error("update-context");
             RejectReparsePath(stage);
+            validatedContext=true;
             const auto parent=static_cast<DWORD>(std::stoul(args[2]));
             const auto fps=static_cast<DWORD>(std::stoul(args[3]));
             if(!parent||parent==GetCurrentProcessId())throw std::runtime_error("update-parent");
@@ -655,6 +656,7 @@ namespace gas::updates
         }
         catch(std::exception const& e){error=W(winrt::to_hstring(e.what()));}
         catch(...){error=L"update-error";}
+        if(!success&&validatedContext&&error!=L"update-rollback-failed")RemoveFinishedStage(stage);
         co_await ui;
         bar.IsIndeterminate(false);
         if(success)
@@ -667,7 +669,7 @@ namespace gas::updates
         }
         else
         {
-            status.Text(winrt::hstring(L"安装失败："+error+L"\n请保留更新目录并检查游戏及后台进程。"));
+            status.Text(winrt::hstring(L"安装失败："+error+(error==L"update-rollback-failed"?L"\n请保留更新目录中的备份文件。":L"\n请重新启动管理器后重试。")));
             close.IsEnabled(true);
         }
     }
