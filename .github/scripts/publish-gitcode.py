@@ -6,6 +6,7 @@ from pathlib import Path
 from urllib.parse import quote, urlsplit
 
 import requests
+from gitcode_manifest import update_manifest
 
 TOKEN = os.environ.get("GITCODE_TOKEN", "")
 OWNER = "shmilyfuu"
@@ -108,12 +109,6 @@ def main():
         time.sleep(5)
     else:
         raise RuntimeError("Uploaded assets not listed by GitCode")
-    try:
-        r=requests.get(API+f"/releases/tags/{TAG}",timeout=(20,90))
-        anonymous_ok=r.status_code==200 and r.json().get("tag_name")==TAG
-    except (requests.RequestException,ValueError):
-        anonymous_ok=False
-    print(f"Anonymous release metadata: {'OK' if anonymous_ok else 'unavailable'}",flush=True)
     for n in NAMES:
         routes=[f"https://gitcode.com/{OWNER}/{REPO}/releases/download/{TAG}/{quote(n)}"]
         verified=False
@@ -129,9 +124,8 @@ def main():
                 print(f"Route {index} {n}: {e}",flush=True)
         if not verified:
             raise RuntimeError(f"No verified anonymous download route: {n}")
-    if not anonymous_ok:
-        raise RuntimeError("Files verified, but anonymous version query unavailable")
-    print(f"GitCode release verified: {TAG}",flush=True)
+    update_manifest(api,repo,"genshin-account-switcher",TAG,"-test." in VERSION,root,EXPECTED)
+    print(f"GitCode release and static manifest verified: {TAG}",flush=True)
 
 if __name__=="__main__":
     try:

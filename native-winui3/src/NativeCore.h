@@ -11,7 +11,7 @@
 
 namespace gas
 {
-    inline constexpr wchar_t kAppVersion[] = L"v1.2.4-test.1";
+    inline constexpr wchar_t kAppVersion[] = L"v1.2.4";
 
     struct RegistryValueBlob
     {

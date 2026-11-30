@@ -5,6 +5,7 @@ on:
     paths:
       - '.github/workflows/sync-openhoyoshade-gitcode.yml'
       - '.github/scripts/sync-openhoyoshade-gitcode.py'
+      - '.github/scripts/gitcode_manifest.py'
   schedule:
     - cron: '17 */4 * * *'
   workflow_dispatch:

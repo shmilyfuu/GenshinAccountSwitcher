@@ -230,45 +230,62 @@ namespace gas::updates
 
         std::optional<Package> Source(Kind kind,bool mirror,std::wstring const& exact,bool allowTest,DownloadControl* control=nullptr)
         {
-            auto base=Api(kind,mirror)+L"/releases";
-            if(!exact.empty())
-            {
-                if(!ParseVersion(exact))throw std::runtime_error("invalid-release-tag");
-                auto value=JsonValue::Parse(winrt::to_hstring(Text(base+L"/tags/"+ReleaseTag(kind,exact,mirror),4*1024*1024,control)));
-                if(value.ValueType()!=JsonValueType::Object)return {};
-                return FromRelease(value.GetObject(),kind,mirror,allowTest,exact,control);
-            }
             std::vector<std::pair<Version,JsonObject>> ordered;
-            for(unsigned page=1;;++page)
+            auto base=Api(kind,false)+L"/releases";
+            if(mirror)
             {
-                if(control)control->Check();
-                auto query=base+L"?per_page=100";
-                if(mirror)query+=L"&direction=desc&page="+std::to_wstring(page);
-                auto array=JsonArray::Parse(winrt::to_hstring(Text(query,4*1024*1024,control)));
+                if(!exact.empty())
+                {
+                    if(!ParseVersion(exact)|| (kind==Kind::Shade&&TestTag(exact)) ||
+                        (kind!=Kind::Shade&&!allowTest&&TestTag(exact)))
+                        throw std::runtime_error("invalid-release-tag");
+                    auto name=Name(kind,exact);
+                    auto remote=ReleaseTag(kind,exact,true);
+                    return Package{kind,exact,name,GitCodeAsset(remote,name),
+                        GitCodeAsset(remote,name+L".sha256"),L"",true};
+                }
+                auto project=kind==Kind::Shade?std::wstring(L"openhoyoshade"):std::wstring(L"genshin-account-switcher");
+                auto url=L"https://raw.gitcode.com/Ethanshmily/software-releases/raw/main/manifests/"+project+L".json";
+                JsonObject manifest;
+                try
+                {
+                    manifest=JsonObject::Parse(winrt::to_hstring(Text(url,4*1024*1024,control)));
+                }
+                catch(DownloadCancelled const&){throw;}
+                catch(...){throw std::runtime_error("版本清单查询失败："+Failure());}
+                if(manifest.GetNamedNumber(L"schema",0)!=1||StringField(manifest,L"project")!=project)
+                    throw std::runtime_error("版本清单格式异常");
+                auto entries=ArrayField(manifest,L"releases");
+                for(auto const& item:entries)
+                {
+                    auto r=item.GetObject();
+                    auto tag=ComponentTag(kind,StringField(r,L"tag_name"),true);
+                    if(auto v=ParseVersion(tag))ordered.emplace_back(*v,r);
+                }
+            }
+            else
+            {
+                if(!exact.empty())
+                {
+                    if(!ParseVersion(exact))throw std::runtime_error("invalid-release-tag");
+                    auto value=JsonValue::Parse(winrt::to_hstring(Text(base+L"/tags/"+exact,4*1024*1024,control)));
+                    if(value.ValueType()!=JsonValueType::Object)return {};
+                    return FromRelease(value.GetObject(),kind,false,allowTest,exact,control);
+                }
+                auto array=JsonArray::Parse(winrt::to_hstring(Text(base+L"?per_page=100",4*1024*1024,control)));
                 for(auto const& item:array)
                 {
                     auto r=item.GetObject();
-                    auto tag=ComponentTag(kind,StringField(r,L"tag_name"),mirror);
-                    if(auto v=ParseVersion(tag))
-                    {
-                        if(BoolField(r,L"draft")||StringField(r,L"release_status")==L"draft")continue;
-                        if(kind!=Kind::Shade&&!allowTest&&(TestTag(tag)||BoolField(r,L"prerelease")||StringField(r,L"release_status")==L"pre"))continue;
-                        if(kind==Kind::Shade&&TestTag(tag))continue;
-                        ordered.emplace_back(*v,r);
-                    }
+                    if(auto v=ParseVersion(StringField(r,L"tag_name")))ordered.emplace_back(*v,r);
                 }
-                if(!mirror||array.Size()<100)break;
-                if(page>=100)throw std::runtime_error("release-list-limit");
             }
             std::sort(ordered.begin(),ordered.end(),[](auto const& a,auto const& b){return a.first>b.first;});
-            std::string error;
             for(auto const& [v,r]:ordered)
-            {
-                try{if(auto p=FromRelease(r,kind,mirror,allowTest,{},control))return p;}
-                catch(DownloadCancelled const&){throw;}
-                catch(...){error=Failure();}
-            }
-            if(!error.empty())throw std::runtime_error(error);
+                if(auto p=FromRelease(r,kind,mirror,allowTest,{},control))
+                {
+                    if(mirror&&p->digest.empty())throw std::runtime_error("版本清单缺少 SHA-256");
+                    return p;
+                }
             return {};
         }
 
@@ -276,17 +293,23 @@ namespace gas::updates
         void DownloadOne(Package const& p,fs::path const& archive,Progress const& progress,std::wstring const& requiredHash,DownloadControl* control)
         {
             progress(L"正在获取校验文件 · "+Platform(p.mirror),-1);
-            auto expected=Checksum(p.checksumUrl,control);
+            std::wstring expected;
+            try { expected=p.digest.empty()?Checksum(p.checksumUrl,control):p.digest; }
+            catch(DownloadCancelled const&){throw;}
+            catch(...){throw std::runtime_error("校验文件获取失败："+Failure());}
+            if(!HashValid(expected))throw std::runtime_error("checksum-format");
             if((!p.digest.empty()&&p.digest!=expected)||(!requiredHash.empty()&&requiredHash!=expected))
                 throw std::runtime_error("checksum-source-mismatch");
             progress(L"正在下载 "+p.name+L" · "+Platform(p.mirror),0);
             {
                 std::ofstream output(archive,std::ios::binary|std::ios::trunc);
                 if(!output)throw std::runtime_error("download-open");
-                ReadUrl(p.url,512ull*1024*1024,600000,[&](char const* bytes,DWORD count){
+                try { ReadUrl(p.url,512ull*1024*1024,600000,[&](char const* bytes,DWORD count){
                     output.write(bytes,count);
                     if(!output)throw std::runtime_error("download-write");
-                },progress,L"正在下载 · "+Platform(p.mirror),control);
+                },progress,L"正在下载 · "+Platform(p.mirror),control); }
+                catch(DownloadCancelled const&){throw;}
+                catch(...){throw std::runtime_error("发行包下载失败："+Failure());}
                 output.flush();
                 if(!output)throw std::runtime_error("download-write");
             }

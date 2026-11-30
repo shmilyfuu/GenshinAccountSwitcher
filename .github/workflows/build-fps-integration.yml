@@ -9,6 +9,7 @@ on:
       - 'fps-worker/**'
       - '.github/workflows/build-fps-integration.yml'
       - '.github/scripts/publish-gitcode.py'
+      - '.github/scripts/gitcode_manifest.py'
 
 permissions:
   contents: write
