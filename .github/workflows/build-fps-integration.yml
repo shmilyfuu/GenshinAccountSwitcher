@@ -230,42 +230,15 @@ jobs:
             cp "$h" "release/$name.sha256"
             test "$(sha256sum "release/$name" | cut -d ' ' -f 1)" = "$(awk '{print $1}' "release/$name.sha256")"
           done
-      - name: Verify previous release manifest
-        if: needs.build.outputs.version == 'v1.2.6'
-        run: |
-          python3 - <<'PY'
-          import json, time, urllib.request
-          url = "https://gitcode.com/Ethanshmily/software-releases/releases/download/manifests/genshin-account-switcher.json"
-          for attempt in range(60):
-              try:
-                  with urllib.request.urlopen(url, timeout=20) as response:
-                      manifest = json.load(response)
-                  if manifest.get("schema") == 1 and manifest.get("project") == "genshin-account-switcher" and any(
-                      r.get("tag_name") == "genshin-account-switcher-v1.2.5" and not r.get("prerelease")
-                      for r in manifest.get("releases", [])):
-                      print("Previous release manifest verified", flush=True)
-                      break
-              except Exception:
-                  pass
-              time.sleep(10)
-          else:
-              raise SystemExit("v1.2.5 GitCode manifest not yet available")
-          PY
       - name: Publish GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ needs.build.outputs.version }}
         run: |
           set -euo pipefail
-          # Serialize consecutive formal releases if their build jobs finish out of order.
-          previous=$(git show HEAD^:native-winui3/src/NativeCore.h 2>/dev/null | sed -n 's/.*kAppVersion\[\].*L"\(v[0-9][0-9.]*\)".*/\1/p' || true)
-          if [[ "$VERSION" != *-test.* && -n "$previous" && "$previous" != "$VERSION" ]]; then
-            for attempt in $(seq 1 60); do
-              if gh release view "$previous" >/dev/null 2>&1; then break; fi
-              if [[ "$attempt" == 60 ]]; then echo "Previous release $previous is not published"; exit 1; fi
-              sleep 10
-            done
-          fi
+          # Publish only the current branch head. Release tags must identify the built commit.
+          current="$(git ls-remote origin "$GITHUB_REF" | cut -f1)"
+          test "$current" = "$GITHUB_SHA"
           if gh release view "$VERSION" >/dev/null 2>&1; then
             git fetch origin "refs/tags/$VERSION:refs/tags/$VERSION"
             test "$(git rev-list -n 1 "$VERSION")" = "$GITHUB_SHA"
