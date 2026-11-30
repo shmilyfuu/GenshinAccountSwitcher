@@ -26,3 +26,4 @@ jobs:
       - run: python .github/scripts/sync-openhoyoshade-gitcode.py
         env:
           GITCODE_TOKEN: ${{ secrets.GITCODE_TOKEN }}
+          GH_TOKEN: ${{ github.token }}

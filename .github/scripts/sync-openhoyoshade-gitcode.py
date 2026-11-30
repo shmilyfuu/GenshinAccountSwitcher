@@ -67,7 +67,11 @@ def main():
     print(f"GitCode repository verified: {OWNER}/{REPO}",flush=True)
     if repo.get("private") is True or repo.get("visibility")=="private":
         raise RuntimeError("Target repository must be public")
-    r=requests.get(UPSTREAM,headers={"Accept":"application/vnd.github+json"},timeout=(20,90))
+    headers={"Accept":"application/vnd.github+json"}
+    github_token=os.environ.get("GH_TOKEN")
+    if github_token:
+        headers["Authorization"]="Bearer "+github_token
+    r=requests.get(UPSTREAM,headers=headers,timeout=(20,90))
     if r.status_code!=200:
         raise RuntimeError(f"Upstream metadata HTTP {r.status_code}")
     candidates=[]
