@@ -19,9 +19,9 @@
 
 namespace fs = std::filesystem;
 enum : int { Game=101, Launch, Injector, Args, Enable, BrowseGame, BrowseLaunch,
-    BrowseInjector, Start, Plugins, Logs, Download, Source, Local, AddonsDir, ShadersDir, TexturesDir, PresetsDir, FrameworkDir };
-enum class Stage { Idle, Ready, Game, Running };
-HWND window{}, game{}, launch{}, injector{}, args{}, enabled{}, start{}, status{};
+    BrowseInjector, Start, Plugins, Logs, Download, Source, Local, AddonsDir, ShadersDir, TexturesDir, PresetsDir, FrameworkDir, AutoWait };
+enum class Stage { Idle, Ready, Armed, Game, Running };
+HWND window{}, game{}, launch{}, injector{}, args{}, enabled{}, start{}, status{}, autoWait{};
 HFONT font{}, titleFont{}, sectionFont{}, smallFont{};
 HBRUSH bgBrush{}, cardBrush{};
 HWND versionLabel{}, localLabel{}, downloadButton{};
@@ -36,7 +36,8 @@ HANDLE child{}, pipeRead{};
 Stage stage=Stage::Idle;
 ULONGLONG deadline{};
 FILETIME oldLog{};
-bool withShade{}, confirmed{};
+bool withShade{}, confirmed{}, launchOnReady{}, autoPaused{};
+ULONGLONG idleAfter{};
 std::string output;
 std::wstring lastStatus;
 
@@ -79,13 +80,15 @@ bool saveSettings() {
     };
     return put(L"Game",value(game)) && put(L"Launch",value(launch)) &&
            put(L"Injector",isLocal(fs::path(value(injector)))?L"OpenHoYoShade\\inject.exe":value(injector)) && put(L"Arguments",value(args)) &&
-           put(L"ReShade",SendMessageW(enabled,BM_GETCHECK,0,0)==BST_CHECKED?L"1":L"0");
+           put(L"ReShade",SendMessageW(enabled,BM_GETCHECK,0,0)==BST_CHECKED?L"1":L"0") &&
+           put(L"AutoWait",SendMessageW(autoWait,BM_GETCHECK,0,0)==BST_CHECKED?L"1":L"0");
 }
 bool gameRunning() {
     HANDLE snap=CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS,0);
-    if(snap==INVALID_HANDLE_VALUE) return false;
+    if(snap==INVALID_HANDLE_VALUE) return true; // Fail closed: never start an injector when process state is unknown.
     PROCESSENTRY32W e{}; e.dwSize=sizeof(e); bool found=false;
-    if(Process32FirstW(snap,&e)) do {
+    if(!Process32FirstW(snap,&e)){CloseHandle(snap);return true;}
+    do {
         if(_wcsicmp(e.szExeFile,L"AzurPromilia.exe")==0){found=true;break;}
     } while(Process32NextW(snap,&e));
     CloseHandle(snap); return found;
@@ -111,8 +114,10 @@ void stopInjector(bool terminate) {
 void controls(bool available) {
     for(int id:{Game,Launch,Injector,Args,Enable,BrowseGame,BrowseLaunch,BrowseInjector,Download,Plugins})
         EnableWindow(GetDlgItem(window,id),available);
+    EnableWindow(autoWait,!installing);
     SetWindowTextW(start,available?L"启动游戏":L"取消等待");
 }
+bool wantsAuto(){return SendMessageW(autoWait,BM_GETCHECK,0,0)==BST_CHECKED && SendMessageW(enabled,BM_GETCHECK,0,0)==BST_CHECKED;}
 void reset(std::wstring const& s,bool terminate=true) {
     stopInjector(terminate); stage=Stage::Idle; controls(true); show(s);
 }
@@ -191,50 +196,111 @@ bool effectiveArguments(fs::path const& p, std::wstring& result) {
     }
     return true;
 }
+void pauseAuto(std::wstring const& reason,bool terminate=true) {
+    autoPaused=true;reset(reason,terminate);
+}
+bool validGame(fs::path const& gp) {
+    return exe(gp)&&_wcsicmp(gp.filename().c_str(),L"AzurPromilia.exe")==0;
+}
+bool validInjector(fs::path const& ip){
+    return exe(ip)&&_wcsicmp(ip.filename().c_str(),L"inject.exe")==0&&regular(ip.parent_path()/L"ReShade64.dll");
+}
+bool launchConfig(fs::path& p,std::wstring& effective){
+    auto gp=fs::path(value(game));
+    if(!validGame(gp)){show(L"请选择 AzurPromilia.exe。");return false;}
+    p=fs::path(value(launch));
+    if(p.empty()){p=gp;SetWindowTextW(launch,p.c_str());}
+    if(!exe(p)){show(L"请选择有效的游戏启动程序。");return false;}
+    if(!effectiveArguments(p,effective)){show(L"启动参数冲突，请检查 -start 参数。");return false;}
+    return true;
+}
+void observeGame(bool injected){
+    withShade=injected;
+    stage=Stage::Running;deadline=GetTickCount64()+30000;
+    confirmed=false;controls(false);
+    SetWindowTextW(start,L"游戏运行中");EnableWindow(start,FALSE);
+    show(injected?L"游戏运行中，等待 ReShade 初始化…":L"游戏运行中 · 下次启动前进入等待");
+}
 void beginGame() {
-    fs::path p(value(launch));
-    std::wstring effective;
-    if(!effectiveArguments(p,effective)){reset(L"启动参数冲突，请检查 -start 参数。");return;}
-    if(!startProgram(p,effective)){reset(L"启动失败，请检查启动程序路径。");return;}
+    if(gameRunning()){observeGame(stage==Stage::Armed);return;}
+    fs::path p;std::wstring effective;
+    if(!launchConfig(p,effective)){pauseAuto(lastStatus);return;}
+    if(!startProgram(p,effective)){pauseAuto(L"启动失败，请检查启动程序路径。");return;}
     stage=Stage::Game;deadline=GetTickCount64()+300000;
+    SetWindowTextW(start,L"取消等待");EnableWindow(start,TRUE);
     show(L"等待蓝色星原启动（如出现官方启动器，请点击开始游戏）");
+}
+bool arm(bool launchAfterReady) {
+    auto gp=fs::path(value(game)),ip=fs::path(value(injector));
+    if(!validGame(gp)){pauseAuto(L"请选择 AzurPromilia.exe。");return false;}
+    if(!validInjector(ip)){pauseAuto(L"请选择可用的 OpenHoYoShade 注入器。");return false;}
+    // Upstream Beta.9 checks for existing processes on startup and terminates them.
+    // Do not invoke it for a running game. A separately launched game can still race startup.
+    if(gameRunning()){observeGame(false);return false;}
+    if(!saveSettings()){pauseAuto(L"无法保存设置，请检查工具目录写权限。");return false;}
+    gameLog=gp.parent_path()/L"ReShade.log";oldLog=modified(gameLog);
+    confirmed=false;withShade=true;launchOnReady=launchAfterReady;
+    controls(false);EnableWindow(start,TRUE);
+    if(gameRunning()){observeGame(false);return false;}
+    if(!startInjector(ip)){pauseAuto(L"注入器启动失败，请检查日志。");return false;}
+    stage=Stage::Ready;deadline=GetTickCount64()+30000;show(L"等待注入器就绪…");
+    return true;
 }
 void begin() {
     if(installing)return;
-    if(stage!=Stage::Idle){reset(L"已取消等待。",stage!=Stage::Running);return;}
-    if(gameRunning()){show(L"蓝色星原已运行，请退出游戏后重试。");return;}
-    fs::path gp(value(game)),lp(value(launch)),ip(value(injector));
-    if(!exe(gp)||_wcsicmp(gp.filename().c_str(),L"AzurPromilia.exe")!=0){show(L"请选择 AzurPromilia.exe。");return;}
-    if(lp.empty()){lp=gp;SetWindowTextW(launch,lp.c_str());}
-    if(!exe(lp)){show(L"请选择有效的游戏启动程序。");return;}
-    std::wstring effective;
-    if(!effectiveArguments(lp,effective)){show(L"启动参数冲突，请检查 -start 参数。");return;}
+    if(stage==Stage::Running)return;
+    if(stage==Stage::Armed){
+        if(gameRunning()){observeGame(true);return;}
+        if(!child||WaitForSingleObject(child,0)!=WAIT_TIMEOUT){pauseAuto(L"注入器已退出，请重新启动。");return;}
+        beginGame();return;
+    }
+    if(stage!=Stage::Idle){pauseAuto(L"已取消等待；可重新启用自动等待。");return;}
+    if(gameRunning()){if(wantsAuto())observeGame(false);else show(L"蓝色星原已运行，请退出游戏后重试。");return;}
+    fs::path p;std::wstring effective;
+    if(!launchConfig(p,effective))return;
+    autoPaused=false;
     withShade=SendMessageW(enabled,BM_GETCHECK,0,0)==BST_CHECKED;
-    if(withShade && (!exe(ip)||_wcsicmp(ip.filename().c_str(),L"inject.exe")!=0 ||
-       !regular(ip.parent_path()/L"ReShade64.dll"))){show(L"请选择已有的 inject.exe，并检查同目录 ReShade64.dll。");return;}
+    if(withShade){arm(true);return;}
     if(!saveSettings()){show(L"无法保存设置，请检查工具目录写权限。");return;}
-    gameLog=gp.parent_path()/L"ReShade.log";oldLog=modified(gameLog);confirmed=false;
-    controls(false);
-    if(!withShade){beginGame();return;}
-    if(!startInjector(ip)){reset(L"注入器启动失败，请检查日志。");return;}
-    stage=Stage::Ready;deadline=GetTickCount64()+30000;show(L"等待注入器就绪…");
+    controls(false);beginGame();
 }
 void tick() {
-    if(stage==Stage::Idle)return;
+    if(installing)return;
+    if(stage==Stage::Idle){
+        if(!wantsAuto()||autoPaused||GetTickCount64()<idleAfter)return;
+        if(gameRunning()){observeGame(false);return;}
+        arm(false);return;
+    }
     readOutput();
     if(stage==Stage::Ready){
-        if(ready()){log(L"注入器已就绪");beginGame();}
-        else if(!child||WaitForSingleObject(child,0)==WAIT_OBJECT_0||GetTickCount64()>=deadline){
-            reset(L"注入器未就绪，启动已取消。请检查本地组件。");
+        if(ready()){
+            log(L"注入器已就绪");
+            if(gameRunning()){observeGame(true);return;}
+            stage=Stage::Armed;
+            SetWindowTextW(start,L"启动游戏");EnableWindow(start,TRUE);
+            if(launchOnReady)beginGame();else show(L"等待游戏启动 · 可使用官方启动器");
+        }else if(gameRunning()){
+            // Game was observed before the injector's readiness handshake.
+            // Do not initiate a second injection or restart the game.
+            stopInjector(true);observeGame(false);
+        }else if(!child||WaitForSingleObject(child,0)==WAIT_OBJECT_0||GetTickCount64()>=deadline){
+            pauseAuto(L"注入器未就绪，请检查本地组件。");
         }
+    }else if(stage==Stage::Armed){
+        if(gameRunning()){observeGame(true);return;}
+        if(!child||WaitForSingleObject(child,0)!=WAIT_TIMEOUT){pauseAuto(L"注入器意外退出，请重新启用等待。");}
     }else if(stage==Stage::Game){
-        if(gameRunning()){
-            stage=Stage::Running;deadline=GetTickCount64()+30000;
-            SetWindowTextW(start,L"停止监测");
-            show(withShade?L"游戏运行中，等待 ReShade 初始化…":L"游戏运行中");
-        }else if(GetTickCount64()>=deadline){reset(L"等待游戏启动超时。");}
+        if(gameRunning()){observeGame(withShade);return;}
+        if(withShade&&(!child||WaitForSingleObject(child,0)!=WAIT_TIMEOUT)){
+            pauseAuto(L"注入器已退出，未检测到游戏启动。");return;
+        }
+        if(!wantsAuto()&&GetTickCount64()>=deadline){pauseAuto(L"等待游戏启动超时。");}
     }else if(stage==Stage::Running){
-        if(!gameRunning()){reset(L"游戏已退出。");return;}
+        if(!gameRunning()){
+            stopInjector(true);stage=Stage::Idle;controls(true);EnableWindow(start,TRUE);
+            idleAfter=GetTickCount64()+500;
+            show(wantsAuto()&&!autoPaused?L"游戏已退出，准备恢复等待":L"游戏已退出。");return;
+        }
         if(withShade&&!confirmed){
             if(freshLog()){confirmed=true;show(L"游戏运行中 · ReShade 已初始化");stopInjector(false);}
             else if(GetTickCount64()>=deadline){
@@ -243,6 +309,13 @@ void tick() {
             }
         }
     }
+}
+void changeAuto(){
+    autoPaused=false;idleAfter=0;
+    if(!wantsAuto()&&(stage==Stage::Armed||(stage==Stage::Ready&&!launchOnReady))){
+        reset(L"自动等待已关闭。");EnableWindow(start,TRUE);
+    }
+    saveSettings();
 }
 HWND control(wchar_t const* cls,wchar_t const* label,DWORD style,int x,int y,int w,int h,int id=0,DWORD ex=0) {
     auto c=CreateWindowExW(ex,cls,label,WS_CHILD|WS_VISIBLE|style,px(x),px(y),px(w),px(h),window,
@@ -338,7 +411,7 @@ LRESULT CALLBACK proc(HWND h,UINT msg,WPARAM w,LPARAM l){
             SendMessageW(c,WM_SETFONT,(WPARAM)f,TRUE);return c;
         };
         label(L"蓝色星原",24,20,360,35,titleFont);
-        auto v=label(L"v0.2.0",516,30,60,20,smallFont);
+        auto v=label(L"v0.2.1",516,30,60,20,smallFont);
         (void)v;
         label(L"游戏设置",38,82,350,24,sectionFont);
         auto field=[&](wchar_t const* t,int y,int id,int browseId){
@@ -360,9 +433,10 @@ LRESULT CALLBACK proc(HWND h,UINT msg,WPARAM w,LPARAM l){
         localLabel=label(L"OpenHoYoShade Beta.9 · 本地未安装",38,524,405,20,smallFont);
         control(L"BUTTON",L"查看来源",WS_TABSTOP,38,547,86,27,Source);
         downloadButton=control(L"BUTTON",L"下载 / 修复",WS_TABSTOP,450,528,112,38,Download);
-        start=control(L"BUTTON",L"启动游戏",WS_TABSTOP|BS_OWNERDRAW,24,618,552,44,Start);
-        status=label(L"等待启动",24,677,460,42,smallFont);
-        control(L"BUTTON",L"日志",WS_TABSTOP,500,676,76,30,Logs);
+        autoWait=control(L"BUTTON",L"自动等待游戏启动",WS_TABSTOP|BS_AUTOCHECKBOX,38,580,250,24,AutoWait);
+        start=control(L"BUTTON",L"启动游戏",WS_TABSTOP|BS_OWNERDRAW,24,648,552,44,Start);
+        status=label(L"等待启动",24,707,460,42,smallFont);
+        control(L"BUTTON",L"日志",WS_TABSTOP,500,706,76,30,Logs);
         SetWindowTextW(game,readSetting(L"Game").c_str());
         SetWindowTextW(launch,readSetting(L"Launch").c_str());
         wchar_t appdata[32768]{};
@@ -375,6 +449,7 @@ LRESULT CALLBACK proc(HWND h,UINT msg,WPARAM w,LPARAM l){
         SetWindowTextW(injector,saved.c_str());
         SetWindowTextW(args,readSetting(L"Arguments").c_str());
         SendMessageW(enabled,BM_SETCHECK,readSetting(L"ReShade",L"1")==L"1"?BST_CHECKED:BST_UNCHECKED,0);
+        SendMessageW(autoWait,BM_SETCHECK,readSetting(L"AutoWait",L"0")==L"1"?BST_CHECKED:BST_UNCHECKED,0);
         refreshShade();SetTimer(h,1,150,nullptr); return 0;
     }
     case WM_COMMAND:
@@ -384,6 +459,8 @@ LRESULT CALLBACK proc(HWND h,UINT msg,WPARAM w,LPARAM l){
             case BrowseLaunch:browse(launch);break;
             case BrowseInjector:browse(injector);refreshShade();break;
             case Start:begin();break;
+            case AutoWait:changeAuto();break;
+            case Enable:changeAuto();break;
             case Plugins:manageShade();break;
             case Download:downloadShade();break;
             case Source:ShellExecuteW(window,L"open",L"https://github.com/DuolaD/HoYoShade",nullptr,nullptr,SW_SHOWNORMAL);break;
@@ -409,7 +486,7 @@ LRESULT CALLBACK proc(HWND h,UINT msg,WPARAM w,LPARAM l){
     case WM_PAINT:{
         PAINTSTRUCT ps{};auto dc=BeginPaint(h,&ps);
         RECT r{};GetClientRect(h,&r);FillRect(dc,&r,bgBrush);
-        drawCard(dc,24,68,552,248);drawCard(dc,24,330,552,258);
+        drawCard(dc,24,68,552,248);drawCard(dc,24,330,552,288);
         HPEN pen=CreatePen(PS_SOLID,1,RGB(229,232,237));auto old=SelectObject(dc,pen);
         MoveToEx(dc,px(38),px(514),nullptr);LineTo(dc,px(562),px(514));
         SelectObject(dc,old);DeleteObject(pen);
@@ -418,7 +495,7 @@ LRESULT CALLBACK proc(HWND h,UINT msg,WPARAM w,LPARAM l){
     case WM_CTLCOLORSTATIC:{
         auto dc=reinterpret_cast<HDC>(w);auto childWindow=reinterpret_cast<HWND>(l);
         RECT r{};GetWindowRect(childWindow,&r);MapWindowPoints(nullptr,h,reinterpret_cast<POINT*>(&r),2);
-        bool card=(r.top>=px(68)&&r.top<px(316))||(r.top>=px(330)&&r.top<px(588));
+        bool card=(r.top>=px(68)&&r.top<px(316))||(r.top>=px(330)&&r.top<px(618));
         SetTextColor(dc,RGB(32,40,52));SetBkColor(dc,card?RGB(255,255,255):RGB(246,247,249));
         return reinterpret_cast<LRESULT>(card?cardBrush:bgBrush);
     }
@@ -455,7 +532,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int){
     wc.hCursor=LoadCursorW(nullptr,IDC_ARROW);wc.hbrBackground=(HBRUSH)(COLOR_BTNFACE+1);
     if(!RegisterClassW(&wc))return 1;
     DWORD style=WS_OVERLAPPED|WS_CAPTION|WS_SYSMENU|WS_MINIMIZEBOX;
-    RECT r{0,0,px(600),px(726)};AdjustWindowRectExForDpi(&r,style,FALSE,0,dpi);
+    RECT r{0,0,px(600),px(756)};AdjustWindowRectExForDpi(&r,style,FALSE,0,dpi);
     auto h=CreateWindowW(wc.lpszClassName,L"蓝色星原启动工具",style,CW_USEDEFAULT,CW_USEDEFAULT,r.right-r.left,r.bottom-r.top,nullptr,nullptr,instance,nullptr);
     if(!h)return 1;
     ShowWindow(h,SW_SHOW);UpdateWindow(h);
