@@ -230,6 +230,27 @@ jobs:
             cp "$h" "release/$name.sha256"
             test "$(sha256sum "release/$name" | cut -d ' ' -f 1)" = "$(awk '{print $1}' "release/$name.sha256")"
           done
+      - name: Verify previous release manifest
+        if: needs.build.outputs.version == 'v1.2.6'
+        run: |
+          python3 - <<'PY'
+          import json, time, urllib.request
+          url = "https://gitcode.com/Ethanshmily/software-releases/releases/download/manifests/genshin-account-switcher.json"
+          for attempt in range(60):
+              try:
+                  with urllib.request.urlopen(url, timeout=20) as response:
+                      manifest = json.load(response)
+                  if manifest.get("schema") == 1 and manifest.get("project") == "genshin-account-switcher" and any(
+                      r.get("tag_name") == "genshin-account-switcher-v1.2.5" and not r.get("prerelease")
+                      for r in manifest.get("releases", [])):
+                      print("Previous release manifest verified", flush=True)
+                      break
+              except Exception:
+                  pass
+              time.sleep(10)
+          else:
+              raise SystemExit("v1.2.5 GitCode manifest not yet available")
+          PY
       - name: Publish GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
