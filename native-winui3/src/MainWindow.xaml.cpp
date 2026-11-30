@@ -432,7 +432,7 @@ namespace winrt::GenshinAccountSwitcher::implementation
     bool MainWindow::IsInteractionBlocked() const
     {
         return m_settlementRunning || m_settlementFailed || m_operationBusy ||
-            m_launchPending || m_core.IsGameRunning();
+            m_launchPending || m_reShadeStarting || m_core.IsGameRunning();
     }
 
     void MainWindow::UpdateButtonStates()
@@ -445,6 +445,7 @@ namespace winrt::GenshinAccountSwitcher::implementation
         SwitchLaunchButton().IsEnabled(allowed);
         GamePathBrowseButton().IsEnabled(allowed);
         ReShadeToggle().IsEnabled(allowed && (m_localReShadeInstalled || ReShadeToggle().IsOn()));
+        ReShadeAutoWaitCheckBox().IsEnabled(allowed && m_reShadeEnabled && m_localReShadeInstalled);
         ReShadeManageButton().IsEnabled(m_initialized);
         FpsDownloadButton().IsEnabled(allowed);
         ReShadeDownloadButton().IsEnabled(allowed);
@@ -471,6 +472,11 @@ namespace winrt::GenshinAccountSwitcher::implementation
         m_monitorTimer.IsRepeating(true);
         m_monitorTimer.Tick({ this, &MainWindow::OnMonitorTick });
         m_monitorTimer.Start();
+        m_reShadeTimer = queue.CreateTimer();
+        m_reShadeTimer.Interval(std::chrono::milliseconds(500));
+        m_reShadeTimer.IsRepeating(true);
+        m_reShadeTimer.Tick({ this, &MainWindow::OnReShadeTick });
+        m_reShadeTimer.Start();
     }
 
     void MainWindow::OnMonitorTick(Microsoft::UI::Dispatching::DispatcherQueueTimer const&, IInspectable const&)
@@ -674,7 +680,6 @@ namespace winrt::GenshinAccountSwitcher::implementation
     {
         auto lifetime = get_strong();
         std::wstring failure;
-        winrt::handle companionProcess;
         try
         {
             const auto gamePath = m_core.ResolveGameExecutable();
@@ -696,19 +701,15 @@ namespace winrt::GenshinAccountSwitcher::implementation
                         L"\n\n缺少文件：\n" + m_core.LocalReShadeMissingFiles());
                     co_return false;
                 }
-                SetStatus(L"正在启动 ReShade…");
-                winrt::apartment_context ui;
-                co_await winrt::resume_background();
-                auto result = m_core.StartCompanion(local, companionProcess);
-                co_await ui;
-                shellLaunch = result.success;
-                if (!result.success)
+                SetStatus(L"正在确认 ReShade 就绪状态…");
+                shellLaunch = co_await EnsureReShadeReadyAsync();
+                if (!shellLaunch)
                 {
                     if (m_trayHidden) RestoreFromTray();
                     if (!(co_await ConfirmAsync(L"ReShade 启动失败",
-                        result.message + L"\n\n是否继续启动原神？", L"继续启动")))
+                        m_reShadeError + L"\n\n是否继续启动原神？", L"继续启动")))
                     {
-                        m_core.StopCompanion(companionProcess);
+                        StopReShadeWait();
                         SetStatus(L"已取消游戏启动。");
                         co_return false;
                     }
@@ -740,7 +741,7 @@ namespace winrt::GenshinAccountSwitcher::implementation
         {
             failure = L"启动原神时发生异常。";
         }
-        m_core.StopCompanion(companionProcess);
+        StopReShadeWait();
         m_launchPending = false;
         if (m_trayHidden) RestoreFromTray();
         UpdateButtonStates();
@@ -1060,7 +1061,10 @@ namespace winrt::GenshinAccountSwitcher::implementation
             const auto missing = m_core.LocalReShadeMissingFiles();
             m_localReShadeInstalled = missing.empty();
             ReShadeDownloadButton().Content(box_value(m_localReShadeInstalled ? L"重新下载" : L"下载 / 修复"));
-            ReShadeToggle().IsOn(m_core.LocalReShadeEnabled());
+            m_reShadeEnabled = m_core.LocalReShadeEnabled();
+            m_reShadeAutoWait = m_core.LocalReShadeAutoWait();
+            ReShadeToggle().IsOn(m_reShadeEnabled);
+            ReShadeAutoWaitCheckBox().IsChecked(m_reShadeAutoWait);
             auto version = m_localReShadeInstalled ? m_core.LocalReShadeVersion() : std::wstring{};
             if (!m_localReShadeInstalled)
                 ReShadeVersionText().Text(H(L"OpenHoYoShade · 缺少文件：\n" + missing));
@@ -1074,6 +1078,8 @@ namespace winrt::GenshinAccountSwitcher::implementation
             ReShadeVersionText().Text(L"无法读取框架状态");
         }
         m_refreshingReShade = false;
+        if (!m_reShadeEnabled || !m_reShadeAutoWait)
+            SetReShadeWaitStatus(L"自动等待已关闭");
         UpdateButtonStates();
     }
 
@@ -1081,6 +1087,167 @@ namespace winrt::GenshinAccountSwitcher::implementation
     {
         if (!m_initialized || m_refreshingReShade) return;
         auto result = m_core.SetLocalReShadeEnabled(ReShadeToggle().IsOn());
+        m_reShadeRetryBlocked = false;
+        if (result.success && !ReShadeToggle().IsOn()) StopReShadeWait();
+        RefreshLaunchSettingsUi();
+        SetStatus(result.message);
+        if (!result.success) ShowMessage(L"ReShade 设置", result.message);
+    }
+
+    void MainWindow::SetReShadeWaitStatus(std::wstring const& text)
+    {
+        if (ReShadeWaitText().Text() != H(text))
+            ReShadeWaitText().Text(H(text));
+    }
+
+    void MainWindow::StopReShadeWait() noexcept
+    {
+        if (!m_reShadeProcess) return;
+        try
+        {
+            // An in-flight injection may be finishing when the game appears.
+            if (m_core.IsGameRunning()) m_reShadeProcess.close();
+            else m_core.StopCompanion(m_reShadeProcess);
+        }
+        catch (...) { m_reShadeProcess.close(); }
+    }
+
+    winrt::Windows::Foundation::IAsyncOperation<bool> MainWindow::EnsureReShadeReadyAsync()
+    {
+        auto lifetime = get_strong();
+        if (m_reShadeStarting || m_appExiting)
+        {
+            m_reShadeError = L"ReShade 正在初始化。";
+            co_return false;
+        }
+        if (m_core.IsGameRunning())
+        {
+            m_reShadeError = L"原神已运行，请退出游戏后重试。";
+            co_return false;
+        }
+        if (m_reShadeProcess && WaitForSingleObject(m_reShadeProcess.get(), 0) == WAIT_TIMEOUT)
+            co_return true;
+        m_reShadeProcess.close();
+        m_reShadeRetryBlocked = false;
+        m_reShadeStarting = true;
+        m_reShadeError.clear();
+        SetReShadeWaitStatus(L"正在准备 ReShade…");
+        UpdateButtonStates();
+        winrt::handle process;
+        gas::OperationResult result;
+        try
+        {
+            auto local = m_core.GetLocalReShadeSettings();
+            if (!local.enabled || !m_core.LocalReShadeInstalled())
+                result = gas::OperationResult::Fail(L"ReShade 未启用或框架不完整。");
+            else
+            {
+                winrt::apartment_context ui;
+                co_await winrt::resume_background();
+                result = m_core.StartCompanion(local, process);
+                co_await ui;
+            }
+        }
+        catch (...) { result = gas::OperationResult::Fail(L"ReShade 初始化失败。"); }
+        m_reShadeStarting = false;
+        if (!result.success || !process)
+        {
+            if (process) m_core.StopCompanion(process);
+            m_reShadeRetryBlocked = true;
+            m_reShadeError = result.message.empty() ? L"未取得注入器进程。" : result.message;
+            SetReShadeWaitStatus(L"等待失败：" + m_reShadeError);
+            UpdateButtonStates();
+            co_return false;
+        }
+        m_reShadeProcess = std::move(process);
+        SetReShadeWaitStatus(m_core.IsGameRunning() ? L"游戏运行中" : L"等待游戏启动");
+        UpdateButtonStates();
+        co_return true;
+    }
+
+    fire_and_forget MainWindow::ArmReShadeAsync()
+    {
+        auto lifetime = get_strong();
+        try { co_await EnsureReShadeReadyAsync(); }
+        catch (...)
+        {
+            m_reShadeStarting = false;
+            m_reShadeRetryBlocked = true;
+            SetReShadeWaitStatus(L"自动等待失败，请重新启用。");
+            UpdateButtonStates();
+        }
+    }
+
+    void MainWindow::OnReShadeTick(Microsoft::UI::Dispatching::DispatcherQueueTimer const&, IInspectable const&)
+    {
+        if (!m_initialized || m_appExiting || m_reShadeStarting) return;
+        try
+        {
+            const bool running = m_core.IsGameRunning();
+            const bool automatic = m_reShadeEnabled && m_reShadeAutoWait;
+            if (running)
+            {
+                m_reShadeSawGame = true;
+                if (m_reShadeProcess && WaitForSingleObject(m_reShadeProcess.get(), 0) != WAIT_TIMEOUT)
+                    m_reShadeProcess.close();
+                SetReShadeWaitStatus(m_reShadeEnabled ? L"游戏运行中" : L"ReShade 已关闭");
+                return;
+            }
+            if (m_reShadeSawGame)
+            {
+                m_reShadeSawGame = false;
+                m_reShadeRetryBlocked = false;
+                StopReShadeWait();
+            }
+            if (m_reShadeProcess)
+            {
+                if (WaitForSingleObject(m_reShadeProcess.get(), 0) == WAIT_TIMEOUT)
+                {
+                    SetReShadeWaitStatus(L"等待游戏启动");
+                    return;
+                }
+                if (m_launchPending || m_operationBusy) return;
+                m_reShadeProcess.close();
+                m_reShadeRetryBlocked = true;
+                SetReShadeWaitStatus(L"等待进程已退出，请重新启用自动等待。");
+            }
+            if (!automatic)
+            {
+                SetReShadeWaitStatus(L"自动等待已关闭");
+                return;
+            }
+            if (m_reShadeRetryBlocked) return;
+            if (!m_localReShadeInstalled)
+            {
+                SetReShadeWaitStatus(L"请先安装 OpenHoYoShade");
+                return;
+            }
+            if (m_operationBusy || m_launchPending || m_settlementRunning || m_settlementFailed) return;
+            if (m_core.ResolveGameExecutable().empty())
+            {
+                SetReShadeWaitStatus(L"请先选择游戏目录");
+                return;
+            }
+            ArmReShadeAsync();
+        }
+        catch (...)
+        {
+            m_reShadeRetryBlocked = true;
+            SetReShadeWaitStatus(L"自动等待异常，请重新启用。");
+        }
+    }
+
+    void MainWindow::OnReShadeAutoWaitChanged(IInspectable const&, RoutedEventArgs const&)
+    {
+        if (!m_initialized || m_refreshingReShade) return;
+        const auto checked = ReShadeAutoWaitCheckBox().IsChecked();
+        const bool enabled = checked && checked.Value();
+        auto result = m_core.SetLocalReShadeAutoWait(enabled);
+        if (result.success)
+        {
+            m_reShadeRetryBlocked = false;
+            if (!enabled) StopReShadeWait();
+        }
         RefreshLaunchSettingsUi();
         SetStatus(result.message);
         if (!result.success) ShowMessage(L"ReShade 设置", result.message);
@@ -1138,6 +1305,7 @@ namespace winrt::GenshinAccountSwitcher::implementation
         auto name = std::wstring(fps ? L"帧率组件" : L"OpenHoYoShade");
         if (!(co_await ConfirmAsync(L"安装组件", L"下载并安装 " + name + L"？", L"安装"))) co_return;
         m_installingComponent = true;
+        if (!fps) { StopReShadeWait(); m_reShadeRetryBlocked = false; }
         ComponentProgress().Visibility(Visibility::Visible);
         ComponentProgressText().Text(L"正在准备组件…");
         auto queue = DispatcherQueue();

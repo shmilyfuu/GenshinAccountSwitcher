@@ -855,6 +855,23 @@ namespace gas
         return LoadSettings().localReShadeEnabled;
     }
 
+    bool AppCore::LocalReShadeAutoWait() const
+    {
+        return LoadSettings().localReShadeAutoWait;
+    }
+
+    OperationResult AppCore::SetLocalReShadeAutoWait(bool enabled)
+    {
+        try
+        {
+            auto settings = LoadSettings();
+            settings.localReShadeAutoWait = enabled;
+            SaveSettings(settings);
+            return OperationResult::Ok(enabled ? L"已启用 ReShade 自动等待。" : L"已关闭 ReShade 自动等待。");
+        }
+        catch (...) { return OperationResult::Fail(L"保存自动等待设置失败。"); }
+    }
+
     std::wstring AppCore::LocalReShadeVersion() const
     {
         auto file = LocalReShadeDirectory() / L"ReShade64.dll";
@@ -988,6 +1005,27 @@ namespace gas
                 startup.StartupInfo.hStdInput = input.get();
                 startup.StartupInfo.hStdOutput = stdoutWrite.get();
                 startup.StartupInfo.hStdError = stderrWrite.get();
+            }
+
+            // Beta.9 terminates already-running target processes during its startup.
+            // Fail closed if we cannot establish that the target is absent.
+            if (waitReady && _wcsicmp(companion.arguments.c_str(), L"YuanShen.exe") == 0)
+            {
+                const auto snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+                if (snap == INVALID_HANDLE_VALUE)
+                    return OperationResult::Fail(L"无法确认游戏进程状态。");
+                winrt::handle snapshot{ snap };
+                PROCESSENTRY32W entry{};
+                entry.dwSize = sizeof(entry);
+                if (!Process32FirstW(snapshot.get(), &entry))
+                    return OperationResult::Fail(L"无法确认游戏进程状态。");
+                do
+                {
+                    if (_wcsicmp(entry.szExeFile, L"YuanShen.exe") == 0)
+                        return OperationResult::Fail(L"原神已运行，请退出游戏后重试。");
+                } while (Process32NextW(snapshot.get(), &entry));
+                if (GetLastError() != ERROR_NO_MORE_FILES)
+                    return OperationResult::Fail(L"无法确认游戏进程状态。");
             }
 
             PROCESS_INFORMATION pi{};
@@ -1461,6 +1499,7 @@ namespace gas
             auto obj = winrt::Windows::Data::Json::JsonObject::Parse(winrt::hstring(text));
             settings.manualGamePath = obj.GetNamedString(L"manualGamePath", L"").c_str();
             settings.localReShadeEnabled = obj.GetNamedBoolean(L"localReShadeEnabled", false);
+            settings.localReShadeAutoWait = obj.GetNamedBoolean(L"localReShadeAutoWait", false);
         }
         catch (...) {}
         return settings;
@@ -1472,6 +1511,7 @@ namespace gas
         JsonObject obj;
         obj.Insert(L"manualGamePath", JsonValue::CreateStringValue(winrt::hstring(settings.manualGamePath)));
         obj.Insert(L"localReShadeEnabled", JsonValue::CreateBooleanValue(settings.localReShadeEnabled));
+        obj.Insert(L"localReShadeAutoWait", JsonValue::CreateBooleanValue(settings.localReShadeAutoWait));
         AtomicWriteTextUtf8(m_settingsFile, obj.Stringify().c_str());
     }
 

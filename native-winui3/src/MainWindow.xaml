@@ -261,6 +261,10 @@
                             </Grid>
                             <TextBlock x:Name="ReShadeVersionText" Text="OpenHoYoShade · 框架未安装"
                                        Style="{StaticResource CaptionTextBlockStyle}" Opacity="0.72" TextWrapping="Wrap"/>
+                            <CheckBox x:Name="ReShadeAutoWaitCheckBox" Content="自动等待游戏启动" IsEnabled="False"
+                                      Checked="OnReShadeAutoWaitChanged" Unchecked="OnReShadeAutoWaitChanged"/>
+                            <TextBlock x:Name="ReShadeWaitText" Text="自动等待已关闭" Style="{StaticResource CaptionTextBlockStyle}"
+                                       Opacity="0.72" TextWrapping="Wrap"/>
                             <Button x:Name="ReShadeManageButton" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center">
                                 <StackPanel Orientation="Horizontal" Spacing="8">
                                     <FontIcon Glyph="&#xE8B7;" FontSize="16"/>

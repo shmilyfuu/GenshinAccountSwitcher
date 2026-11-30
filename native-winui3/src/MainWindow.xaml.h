@@ -25,6 +25,7 @@ namespace winrt::GenshinAccountSwitcher::implementation
         void OnRestoreClick(IInspectable const&, Microsoft::UI::Xaml::RoutedEventArgs const&);
         void OnSelectGamePathClick(IInspectable const&, Microsoft::UI::Xaml::RoutedEventArgs const&);
         void OnReShadeToggleChanged(IInspectable const&, Microsoft::UI::Xaml::RoutedEventArgs const&);
+        void OnReShadeAutoWaitChanged(IInspectable const&, Microsoft::UI::Xaml::RoutedEventArgs const&);
         void OnOpenReShadeDirectoryClick(IInspectable const&, Microsoft::UI::Xaml::RoutedEventArgs const&);
         void OnComponentDownloadClick(IInspectable const&, Microsoft::UI::Xaml::RoutedEventArgs const&);
         void OnOpenDataDirectoryClick(IInspectable const&, Microsoft::UI::Xaml::RoutedEventArgs const&);
@@ -61,6 +62,14 @@ namespace winrt::GenshinAccountSwitcher::implementation
         bool m_fpsEnabled{ false };
         bool m_refreshingReShade{ false };
         bool m_localReShadeInstalled{ false };
+        bool m_reShadeAutoWait{ false };
+        bool m_reShadeEnabled{ false };
+        bool m_reShadeStarting{ false };
+        bool m_reShadeRetryBlocked{ false };
+        bool m_reShadeSawGame{ false };
+        winrt::handle m_reShadeProcess;
+        std::wstring m_reShadeError;
+        Microsoft::UI::Dispatching::DispatcherQueueTimer m_reShadeTimer{ nullptr };
         bool m_fpsComponentInstalled{ false };
         int m_fpsTarget{ 120 };
         bool m_fpsWorkerLaunchFailed{ false };
@@ -108,6 +117,11 @@ namespace winrt::GenshinAccountSwitcher::implementation
         winrt::Windows::Foundation::IAsyncOperation<bool> LaunchConfiguredGameAsync();
         winrt::fire_and_forget InstallComponentAsync(bool fps);
         void RefreshLaunchSettingsUi();
+        winrt::Windows::Foundation::IAsyncOperation<bool> EnsureReShadeReadyAsync();
+        winrt::fire_and_forget ArmReShadeAsync();
+        void OnReShadeTick(Microsoft::UI::Dispatching::DispatcherQueueTimer const&, IInspectable const&);
+        void StopReShadeWait() noexcept;
+        void SetReShadeWaitStatus(std::wstring const& text);
         void InitializeFpsControls();
         void SaveFpsSettings();
         void UpdateFpsInputs();

@@ -48,6 +48,7 @@ namespace gas
     {
         std::wstring manualGamePath;
         bool localReShadeEnabled{ false };
+        bool localReShadeAutoWait{ false };
     };
 
     enum class CurrentMatchKind
@@ -122,6 +123,8 @@ namespace gas
         OperationResult InstallComponent(bool fps, std::function<void(std::wstring const&)> const& progress) const;
         std::wstring LocalReShadeMissingFiles() const;
         bool LocalReShadeEnabled() const;
+        bool LocalReShadeAutoWait() const;
+        OperationResult SetLocalReShadeAutoWait(bool enabled);
         std::wstring LocalReShadeVersion() const;
         OperationResult SetLocalReShadeEnabled(bool enabled);
         CompanionSettings GetLocalReShadeSettings() const;

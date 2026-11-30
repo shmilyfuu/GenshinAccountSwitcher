@@ -605,6 +605,11 @@ namespace winrt::GenshinAccountSwitcher::implementation
 
         if (message == WM_CLOSE && !self->m_appExiting)
         {
+            if (self->m_reShadeStarting)
+            {
+                self->SetStatus(L"ReShade 正在准备，请完成后退出。");
+                return 0;
+            }
             if (self->m_installingComponent)
             {
                 self->SetStatus(L"组件正在安装，请完成后退出。");
@@ -627,6 +632,8 @@ namespace winrt::GenshinAccountSwitcher::implementation
                 self->m_trayMenuAccountItems.clear();
                 popup.Close();
             }
+            if (self->m_reShadeTimer) self->m_reShadeTimer.Stop();
+            self->StopReShadeWait();
             self->CloseFpsWorkerHandle();
             self->RemoveTrayIcon();
             Application::Current().Exit();
