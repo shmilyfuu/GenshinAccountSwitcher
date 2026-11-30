@@ -445,7 +445,7 @@ namespace winrt::GenshinAccountSwitcher::implementation
         SwitchLaunchButton().IsEnabled(allowed);
         GamePathBrowseButton().IsEnabled(allowed);
         ReShadeToggle().IsEnabled(allowed && (m_localReShadeInstalled || ReShadeToggle().IsOn()));
-        ReShadeAutoWaitCheckBox().IsEnabled(allowed && m_reShadeEnabled && m_localReShadeInstalled);
+        ReShadeAutoWaitToggle().IsEnabled(allowed && m_reShadeEnabled && m_localReShadeInstalled);
         ReShadeManageButton().IsEnabled(m_initialized);
         FpsDownloadButton().IsEnabled(allowed);
         ReShadeDownloadButton().IsEnabled(allowed);
@@ -1053,6 +1053,8 @@ namespace winrt::GenshinAccountSwitcher::implementation
             const auto path = m_core.ResolveGameExecutable();
             GamePathText().Text(H(path.empty() ? std::wstring{} : std::filesystem::path(path).parent_path().wstring()));
             GamePathStatus().Text(path.empty() ? L"尚未识别游戏" : L"已识别 YuanShen.exe");
+            GameDirectorySummary().Text(path.empty() ? L"未识别" : L"已识别");
+            if (path.empty()) GameDirectoryExpander().IsExpanded(true);
 
             const auto fpsMissing = m_core.FpsMissingFiles();
             m_fpsComponentInstalled = fpsMissing.empty();
@@ -1064,7 +1066,9 @@ namespace winrt::GenshinAccountSwitcher::implementation
             m_reShadeEnabled = m_core.LocalReShadeEnabled();
             m_reShadeAutoWait = m_core.LocalReShadeAutoWait();
             ReShadeToggle().IsOn(m_reShadeEnabled);
-            ReShadeAutoWaitCheckBox().IsChecked(m_reShadeAutoWait);
+            ReShadeAutoWaitToggle().IsOn(m_reShadeEnabled && m_reShadeAutoWait);
+            ReShadeToggleStateText().Text(m_reShadeEnabled ? L"已启用" : L"已关闭");
+            ReShadeAutoWaitStateText().Text(m_reShadeEnabled && m_reShadeAutoWait ? L"已启用" : L"已关闭");
             auto version = m_localReShadeInstalled ? m_core.LocalReShadeVersion() : std::wstring{};
             if (!m_localReShadeInstalled)
                 ReShadeVersionText().Text(H(L"OpenHoYoShade · 缺少文件：\n" + missing));
@@ -1240,8 +1244,7 @@ namespace winrt::GenshinAccountSwitcher::implementation
     void MainWindow::OnReShadeAutoWaitChanged(IInspectable const&, RoutedEventArgs const&)
     {
         if (!m_initialized || m_refreshingReShade) return;
-        const auto checked = ReShadeAutoWaitCheckBox().IsChecked();
-        const bool enabled = checked && checked.Value();
+        const bool enabled = ReShadeAutoWaitToggle().IsOn();
         auto result = m_core.SetLocalReShadeAutoWait(enabled);
         if (result.success)
         {
