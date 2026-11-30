@@ -125,7 +125,7 @@ def main():
         if not verified:
             raise RuntimeError(f"No verified anonymous download route: {n}")
     update_manifest(api,repo,"genshin-account-switcher",TAG,"-test." in VERSION,root,EXPECTED)
-    print(f"GitCode release and static manifest verified: {TAG}",flush=True)
+    print(f"GitCode release and manifest attachment verified: {TAG}",flush=True)
 
 if __name__=="__main__":
     try:

@@ -1572,20 +1572,19 @@ namespace winrt::GenshinAccountSwitcher::implementation
         CancelDownloadButton().Visibility(Visibility::Collapsed);
         ComponentProgress().Visibility(Visibility::Collapsed);
         if(appOk)m_managerLatest=std::move(app);
-        else m_managerLatest.reset();
         if(shadeOk)m_shadeLatest=std::move(shade);
-        else m_shadeLatest.reset();
         if(m_shadeLatest)
         {
             auto installed=m_core.LocalReShadeRelease();
             std::wstring info=L"可用版本："+m_shadeLatest->tag;
-            if(!installed.empty()&&gas::updates::CompareVersions(m_shadeLatest->tag,installed)<=0)
+            if(!shadeOk)info+=L" · 上次查询结果，本次获取失败";
+            else if(!installed.empty()&&gas::updates::CompareVersions(m_shadeLatest->tag,installed)<=0)
                 info+=L" · 已是最新版本";
             ReShadeLatestText().Text(H(info));
         }
         else ReShadeLatestText().Text(H(L"暂时无法获取可用版本：" + shadeError));
         UpdateButtonStates();
-        const bool newer=ManagerUpdateAvailable();
+        const bool newer=appOk&&ManagerUpdateAvailable();
         std::wstring info=appOk?(newer?L"管理器发现新版本："+m_managerLatest->tag:L"管理器已是最新版本"):L"管理器版本检测失败："+appError;
         if(appOk)info+=m_managerLatest->mirror?L"（GitCode）":L"（GitHub）";
         if(shadeOk)info+=L"\nOpenHoYoShade 可用版本："+m_shadeLatest->tag+(m_shadeLatest->mirror?L"（GitCode）":L"（GitHub）");

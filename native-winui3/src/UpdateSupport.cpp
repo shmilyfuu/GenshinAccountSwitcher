@@ -76,9 +76,8 @@ namespace gas::updates
         bool HashValid(std::wstring const& s){return s.size()==64 && s.find_first_not_of(L"0123456789abcdef")==std::wstring::npos;}
         std::wstring Lower(std::wstring s){for(auto& c:s)c=static_cast<wchar_t>(std::towlower(c));return s;}
 
-        std::wstring Api(Kind kind,bool mirror)
+        std::wstring Api(Kind kind)
         {
-            if(mirror)return L"https://api.gitcode.com/api/v5/repos/Ethanshmily/software-releases";
             return kind==Kind::Shade?L"https://api.github.com/repos/DuolaD/HoYoShade":
                 L"https://api.github.com/repos/shmilyfuu/GenshinAccountSwitcher";
         }
@@ -231,7 +230,7 @@ namespace gas::updates
         std::optional<Package> Source(Kind kind,bool mirror,std::wstring const& exact,bool allowTest,DownloadControl* control=nullptr)
         {
             std::vector<std::pair<Version,JsonObject>> ordered;
-            auto base=Api(kind,false)+L"/releases";
+            auto base=Api(kind)+L"/releases";
             if(mirror)
             {
                 if(!exact.empty())
@@ -245,11 +244,30 @@ namespace gas::updates
                         GitCodeAsset(remote,name+L".sha256"),L"",true};
                 }
                 auto project=kind==Kind::Shade?std::wstring(L"openhoyoshade"):std::wstring(L"genshin-account-switcher");
-                auto url=L"https://raw.gitcode.com/Ethanshmily/software-releases/raw/main/manifests/"+project+L".json";
+                auto url=GitCodeAsset(L"manifests",project+L".json");
                 JsonObject manifest;
                 try
                 {
-                    manifest=JsonObject::Parse(winrt::to_hstring(Text(url,4*1024*1024,control)));
+                    for(unsigned attempt=0;;++attempt)
+                    {
+                        try
+                        {
+                            manifest=JsonObject::Parse(winrt::to_hstring(Text(url,4*1024*1024,control)));
+                            break;
+                        }
+                        catch(DownloadCancelled const&){throw;}
+                        catch(...)
+                        {
+                            auto error=Failure();
+                            if(attempt>=2 || (error!="http-404"&&error!="http-502"&&error!="http-503"&&error!="http-504"))
+                                throw;
+                            for(unsigned tick=0;tick<30;++tick)
+                            {
+                                if(control)control->Check();
+                                Sleep(100);
+                            }
+                        }
+                    }
                 }
                 catch(DownloadCancelled const&){throw;}
                 catch(...){throw std::runtime_error("版本清单查询失败："+Failure());}

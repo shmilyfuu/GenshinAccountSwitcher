@@ -2,9 +2,99 @@
 import base64
 import json
 import time
+from urllib.parse import urlsplit
 
 import requests
 
+
+MANIFEST_TAG = "manifests"
+DOWNLOAD_BASE = "https://gitcode.com/Ethanshmily/software-releases/releases/download/manifests/"
+
+
+def public_manifest(name):
+    try:
+        response = requests.get(DOWNLOAD_BASE + name, timeout=(15, 30))
+        if response.status_code == 200:
+            return response.content
+    except requests.RequestException:
+        pass
+    return None
+
+
+def attachment_release(api, branch):
+    path = f"/releases/tags/{MANIFEST_TAG}"
+    release = api("GET", path, allowed=(200, 404))
+    if release is None:
+        try:
+            api("POST", "/releases", data={
+                "tag_name": MANIFEST_TAG, "name": "软件版本清单",
+                "body": "各软件及组件的公开版本索引。",
+                "target_commitish": branch, "release_status": "pre"
+            }, allowed=(200, 201))
+        except RuntimeError:
+            # Another project may have created the shared release.
+            if api("GET", path, allowed=(200, 404)) is None:
+                raise
+        release = api("GET", path)
+    return release
+
+
+def upload_manifest(api, name, content):
+    info = api("GET", f"/releases/{MANIFEST_TAG}/upload_url", params={"file_name": name})
+    if urlsplit(info["url"]).scheme != "https":
+        raise RuntimeError("Insecure manifest upload URL")
+    try:
+        response = requests.put(info["url"], headers=info["headers"], data=content,
+                                timeout=(20, 60), allow_redirects=False)
+    except requests.RequestException:
+        raise RuntimeError("Manifest upload network failure") from None
+    if response.status_code not in (200, 201, 204):
+        raise RuntimeError(f"Manifest upload HTTP {response.status_code}")
+
+
+def verify_manifest(name, content):
+    for attempt in range(12):
+        if public_manifest(name) == content:
+            print("Anonymous manifest attachment verified: " + name, flush=True)
+            return True
+        if attempt < 11:
+            time.sleep(5)
+    return False
+
+
+def deliver_manifest(api, branch, name, content):
+    path = f"/releases/tags/{MANIFEST_TAG}"
+    release = attachment_release(api, branch)
+    existing = [a for a in release.get("assets", []) if a.get("name") == name]
+    old = public_manifest(name) if existing else None
+    if len(existing) == 1 and old == content:
+        print("Manifest attachment unchanged: " + name, flush=True)
+        return
+    for asset in existing:
+        asset_id = asset.get("id") or asset.get("attach_file_id")
+        if not str(asset_id).isdigit():
+            raise RuntimeError("Manifest attachment ID unavailable")
+        api("DELETE", f"/releases/{MANIFEST_TAG}/attach_files/{asset_id}", allowed=(200, 204))
+    for _ in range(12):
+        if not any(a.get("name") == name for a in api("GET", path).get("assets", [])):
+            break
+        time.sleep(2)
+    else:
+        raise RuntimeError("Old manifest attachment still listed")
+    try:
+        upload_manifest(api, name, content)
+    except RuntimeError:
+        # Restore the last publicly readable index if replacement failed.
+        if old is not None and not any(a.get("name") == name for a in api("GET", path).get("assets", [])):
+            try:
+                upload_manifest(api, name, old)
+                print("Previous manifest restored", flush=True)
+            except RuntimeError:
+                print("Previous manifest restoration failed", flush=True)
+        raise
+    if not verify_manifest(name, content):
+        raise RuntimeError("Anonymous manifest attachment verification failed")
+    
 
 def update_manifest(api, repo, project, tag, prerelease, root, expected):
     branch = repo.get("default_branch") or "main"
@@ -53,21 +143,4 @@ def update_manifest(api, repo, project, tag, prerelease, root, expected):
         print("Manifest committed: " + path, flush=True)
     else:
         print("Manifest unchanged: " + path, flush=True)
-    raw = f"https://raw.gitcode.com/Ethanshmily/software-releases/raw/{branch}/{path}"
-    last = "unavailable"
-    for attempt in range(5):
-        try:
-            response = requests.get(raw, timeout=(15, 45), headers={"Cache-Control": "no-cache"})
-            last = f"HTTP {response.status_code}"
-            if response.status_code == 200 and response.json() == manifest:
-                print("Anonymous static manifest verified: " + raw, flush=True)
-                return
-            if response.status_code == 200:
-                last = "stale or unexpected content"
-            if response.status_code == 429:
-                break
-        except (requests.RequestException, ValueError):
-            last = "invalid response"
-        if attempt < 4:
-            time.sleep(5)
-    raise RuntimeError("Anonymous static manifest verification failed: " + last)
+    deliver_manifest(api, branch, project + ".json", content)
