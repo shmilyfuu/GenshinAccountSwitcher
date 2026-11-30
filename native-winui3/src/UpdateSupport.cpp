@@ -45,6 +45,34 @@ namespace gas::updates
 
         bool TestTag(std::wstring const& tag){ return tag.find(L"-test.")!=std::wstring::npos; }
         std::wstring W(winrt::hstring const& h){return h.c_str();}
+        std::wstring StringField(JsonObject const& object, wchar_t const* key)
+        {
+            auto v=object.GetNamedValue(key,JsonValue::CreateNullValue());
+            return v.ValueType()==JsonValueType::String?W(v.GetString()):std::wstring{};
+        }
+        bool BoolField(JsonObject const& object, wchar_t const* key)
+        {
+            auto v=object.GetNamedValue(key,JsonValue::CreateNullValue());
+            return v.ValueType()==JsonValueType::Boolean&&v.GetBoolean();
+        }
+        JsonArray ArrayField(JsonObject const& object, wchar_t const* key)
+        {
+            auto v=object.GetNamedValue(key,JsonValue::CreateNullValue());
+            return v.ValueType()==JsonValueType::Array?v.GetArray():JsonArray{};
+        }
+        std::string Failure()
+        {
+            try { throw; }
+            catch(winrt::hresult_error const& e){return winrt::to_string(e.message());}
+            catch(std::exception const& e){return e.what();}
+            catch(...){return "unknown-error";}
+        }
+        std::wstring KindName(Kind kind)
+        {
+            if(kind==Kind::Shade)return L"OpenHoYoShade";
+            if(kind==Kind::Fps)return L"帧率组件";
+            return L"管理器";
+        }
         bool HashValid(std::wstring const& s){return s.size()==64 && s.find_first_not_of(L"0123456789abcdef")==std::wstring::npos;}
         std::wstring Lower(std::wstring s){for(auto& c:s)c=static_cast<wchar_t>(std::towlower(c));return s;}
 
@@ -94,7 +122,7 @@ namespace gas::updates
             Internet request(WinHttpOpenRequest(connection.h,L"GET",path.c_str(),nullptr,WINHTTP_NO_REFERER,
                                               WINHTTP_DEFAULT_ACCEPT_TYPES,WINHTTP_FLAG_SECURE));
             if(!WinHttpSendRequest(request.h,WINHTTP_NO_ADDITIONAL_HEADERS,0,WINHTTP_NO_REQUEST_DATA,0,0,0)||
-               !WinHttpReceiveResponse(request.h,nullptr))throw std::runtime_error("network-response");
+               !WinHttpReceiveResponse(request.h,nullptr))throw std::runtime_error("network-response-"+std::to_string(GetLastError()));
             DWORD code{},len=sizeof(code);
             if(!WinHttpQueryHeaders(request.h,WINHTTP_QUERY_STATUS_CODE|WINHTTP_QUERY_FLAG_NUMBER,
                 WINHTTP_HEADER_NAME_BY_INDEX,&code,&len,WINHTTP_NO_HEADER_INDEX)||code!=200)
@@ -111,7 +139,7 @@ namespace gas::updates
             {
                 if(GetTickCount64()>deadline)throw std::runtime_error("download-timeout");
                 DWORD got=0;
-                if(!WinHttpReadData(request.h,buffer.data(),static_cast<DWORD>(buffer.size()),&got))throw std::runtime_error("download-read");
+                if(!WinHttpReadData(request.h,buffer.data(),static_cast<DWORD>(buffer.size()),&got))throw std::runtime_error("download-read-"+std::to_string(GetLastError()));
                 if(!got)break;
                 done+=got;
                 if(done>limit)throw std::runtime_error("download-limit");
@@ -150,32 +178,39 @@ namespace gas::updates
         std::optional<Package> FromRelease(JsonObject const& release,Kind kind,bool mirror,bool allowTest,
                                            std::wstring const& exact)
         {
-            auto tag=W(release.GetNamedString(L"tag_name",L""));
-            if(!ParseVersion(tag)||release.GetNamedBoolean(L"draft",false)||(!exact.empty()&&tag!=exact))
+            auto tag=StringField(release,L"tag_name");
+            if(!ParseVersion(tag)||BoolField(release,L"draft")||(!exact.empty()&&tag!=exact))
                 return {};
-            if(kind!=Kind::Shade&&!allowTest&&(TestTag(tag)||release.GetNamedBoolean(L"prerelease",false)))return {};
+            if(kind!=Kind::Shade&&!allowTest&&(TestTag(tag)||BoolField(release,L"prerelease")))return {};
             if(kind==Kind::Shade&&TestTag(tag))return {};
             auto name=Name(kind,tag);
-            auto assets=release.GetNamedArray(mirror?L"attach_files":L"assets",JsonArray{});
+            auto assets=ArrayField(release,mirror?L"attach_files":L"assets");
+            if(mirror&&assets.Size()==0)assets=ArrayField(release,L"assets");
+            if(mirror&&assets.Size()==0)assets=ArrayField(release,L"attachments");
             if(mirror&&assets.Size()==0)
             {
-                const auto id=static_cast<unsigned long long>(release.GetNamedNumber(L"id",0));
-                if(!id)return {};
-                assets=JsonArray::Parse(winrt::to_hstring(Text(Api(kind,true)+L"/releases/"+std::to_wstring(id)+L"/attach_files")));
+                auto idValue=release.GetNamedValue(L"id",JsonValue::CreateNullValue());
+                std::wstring id;
+                if(idValue.ValueType()==JsonValueType::Number)id=std::to_wstring(static_cast<unsigned long long>(idValue.GetNumber()));
+                else if(idValue.ValueType()==JsonValueType::String)id=W(idValue.GetString());
+                if(id.empty()||id.find_first_not_of(L"0123456789")!=std::wstring::npos)return {};
+                auto response=JsonValue::Parse(winrt::to_hstring(Text(Api(kind,true)+L"/releases/"+id+L"/attach_files")));
+                if(response.ValueType()!=JsonValueType::Array)return {};
+                assets=response.GetArray();
             }
             Package p{kind,tag,name,L"",L"",L"",mirror};
             for(auto const& item:assets)
             {
                 auto a=item.GetObject();
-                const auto n=W(a.GetNamedString(L"name",L""));
+                const auto n=StringField(a,L"name");
                 if(n!=name&&n!=name+L".sha256")continue;
-                auto url=W(a.GetNamedString(L"browser_download_url",L""));
-                if(url.empty())url=W(a.GetNamedString(L"browserDownloadUrl",L""));
+                auto url=StringField(a,L"browser_download_url");
+                if(url.empty())url=StringField(a,L"browserDownloadUrl");
                 if(!AllowedAsset(url,mirror))continue;
                 if(n==name)
                 {
                     p.url=url;
-                    const auto raw=Lower(W(a.GetNamedString(L"digest",L"")));
+                    const auto raw=Lower(StringField(a,L"digest"));
                     if(raw.starts_with(L"sha256:")&&HashValid(raw.substr(7)))p.digest=raw.substr(7);
                 }
                 else p.checksumUrl=url;
@@ -200,18 +235,23 @@ namespace gas::updates
             for(auto const& item:array)
             {
                 auto r=item.GetObject();
-                auto tag=W(r.GetNamedString(L"tag_name",L""));
+                auto tag=StringField(r,L"tag_name");
                 if(auto v=ParseVersion(tag))
                 {
-                    if(r.GetNamedBoolean(L"draft",false))continue;
-                    if(kind!=Kind::Shade&&!allowTest&&(TestTag(tag)||r.GetNamedBoolean(L"prerelease",false)))continue;
+                    if(BoolField(r,L"draft"))continue;
+                    if(kind!=Kind::Shade&&!allowTest&&(TestTag(tag)||BoolField(r,L"prerelease")))continue;
                     if(kind==Kind::Shade&&TestTag(tag))continue;
                     ordered.emplace_back(*v,r);
                 }
             }
             std::sort(ordered.begin(),ordered.end(),[](auto const& a,auto const& b){return a.first>b.first;});
+            std::string error;
             for(auto const& [v,r]:ordered)
-                if(auto p=FromRelease(r,kind,mirror,allowTest,{}))return p;
+            {
+                try{if(auto p=FromRelease(r,kind,mirror,allowTest,{}))return p;}
+                catch(...){error=Failure();}
+            }
+            if(!error.empty())throw std::runtime_error(error);
             return {};
         }
 
@@ -367,16 +407,24 @@ namespace gas::updates
         return *a<*b?-1:*a>*b?1:0;
     }
 
-    std::optional<Package> FindPackage(Kind kind,std::wstring const& exactTag,bool allowTest)
+    std::optional<Package> FindPackage(Kind kind,std::wstring const& exactTag,bool allowTest,Progress const& progress)
     {
-        bool success=false;
+        std::string errors;
         for(bool mirror:{false,true})
         {
-            try{auto p=Source(kind,mirror,exactTag,allowTest);success=true;if(p)return p;}
-            catch(...){}
+            auto platform=Platform(mirror);
+            if(progress)progress(L"正在检查 "+KindName(kind)+L" · "+platform,-1);
+            std::string detail;
+            try
+            {
+                if(auto p=Source(kind,mirror,exactTag,allowTest))return p;
+                detail="没有完整的可下载发行包";
+            }
+            catch(...){detail=Failure();}
+            if(!errors.empty())errors+="; ";
+            errors+=winrt::to_string(winrt::hstring(platform))+": "+detail;
         }
-        if(!success)throw std::runtime_error("release-sources-unavailable");
-        return {};
+        throw std::runtime_error(errors);
     }
 
     std::wstring Sha256(fs::path const& file)
@@ -409,12 +457,23 @@ namespace gas::updates
     void DownloadVerified(Package const& package,fs::path const& archive,Progress const& progress,std::wstring const& requiredHash)
     {
         auto trusted=requiredHash.empty()?package.digest:requiredHash;
+        std::string firstError;
         try{DownloadOne(package,archive,progress,trusted);return;}
-        catch(...){std::error_code ec;fs::remove(archive,ec);}
-        progress(L"当前下载来源不可用，正在切换至 "+Platform(!package.mirror),-1);
-        auto alternate=Source(package.kind,!package.mirror,package.tag,TestTag(package.tag));
-        if(!alternate)throw std::runtime_error("matching-mirror-unavailable");
-        DownloadOne(*alternate,archive,progress,trusted);
+        catch(...){firstError=Failure();std::error_code ec;fs::remove(archive,ec);}
+        auto secondPlatform=Platform(!package.mirror);
+        progress(L"正在切换下载来源 · "+secondPlatform,-1);
+        try
+        {
+            auto alternate=Source(package.kind,!package.mirror,package.tag,TestTag(package.tag));
+            if(!alternate)throw std::runtime_error("没有对应版本的完整发行包");
+            DownloadOne(*alternate,archive,progress,trusted);
+        }
+        catch(...)
+        {
+            auto secondError=Failure();
+            throw std::runtime_error(winrt::to_string(winrt::hstring(Platform(package.mirror)))+": "+firstError+
+                "; "+winrt::to_string(winrt::hstring(secondPlatform))+": "+secondError);
+        }
     }
 
     void RejectReparsePath(fs::path const& path)

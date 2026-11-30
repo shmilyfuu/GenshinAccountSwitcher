@@ -119,7 +119,8 @@ namespace winrt::GenshinAccountSwitcher::implementation
         m_fpsEnabled = FpsToggle().IsOn();
         UpdateFpsInputs();
         SaveFpsSettings();
-        if (m_fpsEnabled) EnsureFpsWorkerRunning();
+        if (!m_fpsEnabled && m_fpsWorkerProcess) m_fpsRestartPending = true;
+        if (m_fpsEnabled && !m_fpsConfigWriteFailed) EnsureFpsWorkerRunning();
         RefreshFpsStatus();
     }
 
@@ -164,6 +165,7 @@ namespace winrt::GenshinAccountSwitcher::implementation
             CloseFpsWorkerHandle();
         }
 
+        m_fpsRestartPending = false;
         auto executable = m_core.BaseDirectory() / L"fps-worker" / L"GenshinFpsWorker.exe";
         if (!m_fpsComponentInstalled || !m_core.FpsMissingFiles().empty())
         {
@@ -198,6 +200,15 @@ namespace winrt::GenshinAccountSwitcher::implementation
     {
         if (!m_fpsControlsReady) return;
 
+        if (m_fpsWorkerProcess && WaitForSingleObject(m_fpsWorkerProcess, 0) == WAIT_OBJECT_0)
+        {
+            CloseFpsWorkerHandle();
+            if (m_fpsRestartPending && m_fpsEnabled && !m_operationBusy && !m_fpsConfigWriteFailed)
+                EnsureFpsWorkerRunning();
+        }
+        else if (!m_fpsWorkerProcess && m_fpsRestartPending && m_fpsEnabled && !m_operationBusy && !m_fpsConfigWriteFailed)
+            EnsureFpsWorkerRunning();
+
         if (m_fpsConfigWriteFailed)
         {
             SetFpsStatus(L"帧率设置保存失败，请检查数据目录权限");
@@ -211,8 +222,8 @@ namespace winrt::GenshinAccountSwitcher::implementation
         }
         if (!m_fpsEnabled)
         {
-            SetFpsStatus(m_fpsWorkerProcess && m_core.IsGameRunning()
-                ? L"已关闭，当前游戏退出后生效"
+            SetFpsStatus(m_fpsWorkerProcess
+                ? (m_core.IsGameRunning() ? L"已关闭，当前游戏退出后生效" : L"正在关闭帧率后台…")
                 : L"帧率解锁已关闭");
             return;
         }

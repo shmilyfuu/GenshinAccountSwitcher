@@ -43,7 +43,7 @@ internal sealed class FpsWorker(string configPath, string statusPath)
     private readonly string _statusPath = statusPath;
     private string _lastState = "";
 
-    private (bool Enabled, int Fps) ReadSettings()
+    private (bool Enabled, int Fps)? ReadSettings()
     {
         try
         {
@@ -57,7 +57,7 @@ internal sealed class FpsWorker(string configPath, string statusPath)
         }
         catch
         {
-            return (false, 120);
+            return null;
         }
     }
 
@@ -121,7 +121,12 @@ internal sealed class FpsWorker(string configPath, string statusPath)
         {
             while (!parent.HasExited)
             {
-                var (enabled, fps) = ReadSettings();
+                if (ReadSettings() is not { } settings)
+                {
+                    await Task.Delay(300);
+                    continue;
+                }
+                var (enabled, fps) = settings;
 
                 if (game != null)
                 {
@@ -148,7 +153,10 @@ internal sealed class FpsWorker(string configPath, string statusPath)
                 if (game == null)
                 {
                     if (!enabled)
+                    {
                         PublishStatus("disabled");
+                        return;
+                    }
                     else if (OriginalUnlockerRunning())
                         PublishStatus("conflict");
                     else

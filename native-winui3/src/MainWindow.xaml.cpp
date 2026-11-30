@@ -1272,9 +1272,9 @@ namespace winrt::GenshinAccountSwitcher::implementation
     {
         auto lifetime = get_strong();
         if (!m_initialized || IsInteractionBlocked() || m_updateChecking) co_return;
-        if (fps && m_fpsWorkerProcess && WaitForSingleObject(m_fpsWorkerProcess, 0) == WAIT_TIMEOUT)
+        if (fps && m_fpsEnabled && m_fpsWorkerProcess && WaitForSingleObject(m_fpsWorkerProcess, 0) == WAIT_TIMEOUT)
         {
-            co_await ShowMessageAsync(L"帧率组件正在运行", L"请关闭帧率解锁，完全退出并重新打开管理器，再安装组件。");
+            co_await ShowMessageAsync(L"帧率组件正在运行", L"请关闭帧率解锁后安装组件。");
             co_return;
         }
         m_operationBusy = true;
@@ -1309,6 +1309,28 @@ namespace winrt::GenshinAccountSwitcher::implementation
         if (!(co_await ConfirmAsync(L"安装组件", L"下载并安装 " + name + L"？", L"安装"))) co_return;
         if (m_core.IsGameRunning()) { SetStatus(L"请退出原神后安装组件。"); co_return; }
         m_installingComponent = true;
+        if (fps && m_fpsWorkerProcess)
+        {
+            SetComponentProgress(L"正在等待帧率后台退出…",-1);
+            const auto deadline = GetTickCount64() + 8000;
+            winrt::apartment_context waitUi;
+            while (m_fpsWorkerProcess && WaitForSingleObject(m_fpsWorkerProcess, 0) == WAIT_TIMEOUT && GetTickCount64() < deadline)
+            {
+                co_await winrt::resume_after(std::chrono::milliseconds(150));
+                co_await waitUi;
+                if (m_core.IsGameRunning()) co_return;
+            }
+            if (m_fpsWorkerProcess)
+            {
+                if (WaitForSingleObject(m_fpsWorkerProcess, 0) != WAIT_OBJECT_0)
+                {
+                    ComponentProgress().Visibility(Visibility::Collapsed);
+                    co_await ShowMessageAsync(L"帧率后台仍在运行", L"请确认帧率开关已关闭、设置保存成功且游戏已退出。");
+                    co_return;
+                }
+                CloseFpsWorkerHandle();
+            }
+        }
         if (!fps) { StopReShadeWait(); m_reShadeRetryBlocked = false; }
         ComponentProgress().Visibility(Visibility::Visible);
         SetComponentProgress(L"正在准备组件…",-1);
@@ -1391,18 +1413,26 @@ namespace winrt::GenshinAccountSwitcher::implementation
         SetComponentProgress(L"正在检查软件及组件更新…",-1);
         std::optional<gas::updates::Package> app,shade;
         bool appOk=false,shadeOk=false;
+        std::wstring appError,shadeError;
+        auto queue=DispatcherQueue();
+        auto weak=get_weak();
+        auto progress=[queue,weak](std::wstring const& status,double fraction){
+            queue.TryEnqueue([weak,status,fraction]{if(auto self=weak.get())self->SetComponentProgress(status,fraction);});
+        };
         co_await winrt::resume_background();
         try
         {
             const bool preview=std::wstring(gas::kAppVersion).find(L"-test.")!=std::wstring::npos;
-            app=gas::updates::FindPackage(gas::updates::Kind::Manager,{},preview);
+            app=gas::updates::FindPackage(gas::updates::Kind::Manager,{},preview,progress);
             appOk=app.has_value();
-        }catch(...){}
+        }catch(std::exception const& e){appError=winrt::to_hstring(e.what()).c_str();}
+        catch(...){appError=L"版本查询异常";}
         try
         {
-            shade=gas::updates::FindPackage(gas::updates::Kind::Shade);
+            shade=gas::updates::FindPackage(gas::updates::Kind::Shade,{},false,progress);
             shadeOk=shade.has_value();
-        }catch(...){}
+        }catch(std::exception const& e){shadeError=winrt::to_hstring(e.what()).c_str();}
+        catch(...){shadeError=L"版本查询异常";}
         co_await ui;
         if(m_appExiting)co_return;
         m_updateChecking=false;
@@ -1419,12 +1449,13 @@ namespace winrt::GenshinAccountSwitcher::implementation
                 info+=L" · 已是最新版本";
             ReShadeLatestText().Text(H(info));
         }
-        else ReShadeLatestText().Text(L"暂时无法获取可用版本");
+        else ReShadeLatestText().Text(H(L"暂时无法获取可用版本：" + shadeError));
         UpdateButtonStates();
         const bool newer=ManagerUpdateAvailable();
-        std::wstring info=appOk?(newer?L"管理器发现新版本："+m_managerLatest->tag:L"管理器已是最新版本"):L"管理器版本检测失败";
-        if(shadeOk)info+=L"\nOpenHoYoShade 可用版本："+m_shadeLatest->tag;
-        else info+=L"\nOpenHoYoShade 版本检测失败";
+        std::wstring info=appOk?(newer?L"管理器发现新版本："+m_managerLatest->tag:L"管理器已是最新版本"):L"管理器版本检测失败："+appError;
+        if(appOk)info+=m_managerLatest->mirror?L"（Gitee）":L"（GitHub）";
+        if(shadeOk)info+=L"\nOpenHoYoShade 可用版本："+m_shadeLatest->tag+(m_shadeLatest->mirror?L"（Gitee）":L"（GitHub）");
+        else info+=L"\nOpenHoYoShade 版本检测失败："+shadeError;
         if(!m_fpsComponentInstalled)info+=L"\n帧率组件需要下载或修复";
         if(!m_localReShadeInstalled)info+=L"\nOpenHoYoShade 需要下载或修复";
         if(newer&&!m_trayHidden&&!IsInteractionBlocked()&&(manual||m_lastOfferedManager!=m_managerLatest->tag))

@@ -81,6 +81,7 @@ namespace winrt::GenshinAccountSwitcher::implementation
         Microsoft::UI::Dispatching::DispatcherQueueTimer m_updateTimer{ nullptr };
         int m_fpsTarget{ 120 };
         bool m_fpsWorkerLaunchFailed{ false };
+        bool m_fpsRestartPending{ false };
         bool m_fpsConfigWriteFailed{ false };
         std::wstring m_fpsStatus;
         HANDLE m_fpsWorkerProcess{ nullptr };

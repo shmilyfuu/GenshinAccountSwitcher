@@ -763,14 +763,14 @@ namespace gas
                 }
                 if (!cached)
                 {
-                    auto release = updates::FindPackage(updates::Kind::Fps,kAppVersion,true);
+                    auto release = updates::FindPackage(updates::Kind::Fps,kAppVersion,true,progress);
                     if (!release) throw std::runtime_error("fps-matching-release-unavailable");
                     updates::DownloadVerified(*release,archive,progress,expected);
                 }
             }
             else
             {
-                auto release = updates::FindPackage(updates::Kind::Shade,tag);
+                auto release = updates::FindPackage(updates::Kind::Shade,tag,false,progress);
                 if (!release) throw std::runtime_error("shade-release-unavailable");
                 installedTag=release->tag;
                 updates::DownloadVerified(*release,archive,progress);
