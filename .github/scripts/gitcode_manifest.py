@@ -1,6 +1,8 @@
 """Publish a verified project release index."""
 import base64
 import json
+import os
+import subprocess
 import time
 from urllib.parse import urlsplit
 
@@ -9,6 +11,48 @@ import requests
 
 MANIFEST_TAG = "manifests"
 DOWNLOAD_BASE = "https://gitcode.com/Ethanshmily/software-releases/releases/download/manifests/"
+
+
+def upload_release_asset(api, tag, file):
+    """Retry transient upload failures using a fresh signed URL."""
+    name = file.name
+    release_path = f"/releases/tags/{tag}"
+    for attempt in range(1, 4):
+        if attempt > 1:
+            time.sleep(5 * (attempt - 1))
+            if any(a.get("name") == name for a in api("GET", release_path).get("assets", [])):
+                print(f"Attachment already received: {name}; will verify digest", flush=True)
+                return
+        print(f"Uploading {name} ({file.stat().st_size} bytes), attempt {attempt}/3", flush=True)
+        upload = api("GET", f"/releases/{tag}/upload_url", params={"file_name": name})
+        url = upload["url"]
+        if urlsplit(url).scheme != "https":
+            raise RuntimeError("Insecure upload URL")
+        args = ["curl", "--silent", "--output", os.devnull, "--write-out", "%{http_code}",
+                "--connect-timeout", "20", "--max-time", "180", "--upload-file", str(file)]
+        for key, value in upload["headers"].items():
+            args.extend(["--header", f"{key}: {value}"])
+        args.extend(["--url", url])
+        try:
+            result = subprocess.run(args, capture_output=True, text=True, timeout=190)
+        except subprocess.TimeoutExpired:
+            error = "process deadline exceeded"
+        else:
+            code = result.stdout.strip()
+            if result.returncode:
+                error = f"curl exit {result.returncode}"
+            elif code in ("200", "201", "204"):
+                print(f"Uploaded {name}: HTTP {code}", flush=True)
+                return
+            else:
+                error = f"HTTP {code}"
+                if code not in ("000", "203", "403", "408", "409", "425", "429", "500", "502", "503", "504"):
+                    raise RuntimeError(f"Upload {name}: {error}")
+        print(f"Upload attempt {attempt}/3 failed: {name}, {error}", flush=True)
+    if any(a.get("name") == name for a in api("GET", release_path).get("assets", [])):
+        print(f"Attachment already received: {name}; will verify digest", flush=True)
+        return
+    raise RuntimeError(f"Upload failed after 3 attempts: {name}, {error}")
 
 
 def public_manifest(name):

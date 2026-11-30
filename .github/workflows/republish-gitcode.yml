@@ -16,6 +16,9 @@ jobs:
   publish:
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    concurrency:
+      group: gitcode-manager-publish
+      cancel-in-progress: false
     steps:
       - uses: actions/checkout@v4
       - name: Download existing verified GitHub release
