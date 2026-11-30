@@ -16,7 +16,6 @@
                 <RowDefinition Height="*"/>
                 <RowDefinition Height="Auto"/>
                 <RowDefinition Height="Auto"/>
-                <RowDefinition Height="Auto"/>
             </Grid.RowDefinitions>
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*"/>
@@ -46,7 +45,7 @@
                         FontSize="18"
                         VerticalAlignment="Top">
                     <Button.Flyout>
-                        <MenuFlyout>
+                        <MenuFlyout Placement="BottomEdgeAlignedRight" ShouldConstrainToRootBounds="True">
                             <MenuFlyoutItem Text="刷新状态" Click="OnRefreshClick" />
                             <MenuFlyoutItem x:Name="CheckUpdateMenuItem" Text="检查更新" IsEnabled="False" Click="OnCheckUpdateClick" />
                             <MenuFlyoutSeparator />
@@ -329,23 +328,22 @@
                     Style="{StaticResource AccentButtonStyle}" HorizontalAlignment="Stretch" Click="OnSwitchClick"/>
             <Button x:Name="SwitchLaunchButton" Grid.Row="2" Grid.Column="1" Content="启动游戏" Margin="0,12,0,0"
                     HorizontalAlignment="Stretch" Click="OnSwitchLaunchClick"/>
-            <StackPanel x:Name="ComponentProgress" Grid.Row="3" Grid.ColumnSpan="2" Spacing="4" Margin="0,10,0,0" Visibility="Collapsed">
-                <TextBlock x:Name="ComponentProgressText" Style="{StaticResource CaptionTextBlockStyle}" TextWrapping="Wrap"/>
-                <ProgressBar x:Name="ComponentProgressBar" Minimum="0" Maximum="100" IsIndeterminate="True"/>
-            </StackPanel>
-            <TextBlock x:Name="StatusText"
-                       Grid.Row="4"
-                       Grid.ColumnSpan="2"
-                       Margin="0,10,0,0"
-                       MinHeight="16"
-                       Text="游戏未运行"
-                       FontSize="11"
-                       MaxLines="2"
-                       Style="{StaticResource CaptionTextBlockStyle}"
-                       Opacity="0.70"
-                       VerticalAlignment="Center"
-                       TextWrapping="Wrap"
-                       Visibility="Visible" />
+            <Grid Grid.Row="3" Grid.ColumnSpan="2" Height="36" Margin="0,10,0,0">
+                <TextBlock x:Name="StatusText"
+                           MinHeight="16" Text="游戏未运行" FontSize="11" MaxLines="2"
+                           Style="{StaticResource CaptionTextBlockStyle}" Opacity="0.70"
+                           VerticalAlignment="Center" TextWrapping="Wrap" Visibility="Visible"/>
+                <Grid x:Name="ComponentProgress" Visibility="Collapsed"
+                      Background="{ThemeResource ApplicationPageBackgroundThemeBrush}"
+                      IsHitTestVisible="False">
+                    <StackPanel Spacing="4" VerticalAlignment="Center">
+                        <TextBlock x:Name="ComponentProgressText"
+                                   Style="{StaticResource CaptionTextBlockStyle}"
+                                   TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"/>
+                        <ProgressBar x:Name="ComponentProgressBar" Minimum="0" Maximum="100" IsIndeterminate="True"/>
+                    </StackPanel>
+                </Grid>
+            </Grid>
 
             <TextBlock x:Name="CredentialStateText"
                        Grid.Row="0"

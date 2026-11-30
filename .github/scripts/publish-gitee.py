@@ -58,7 +58,7 @@ with tempfile.TemporaryDirectory() as tmp:
         path=Path("release")/name
         if name not in existing:
             proc=subprocess.run(["curl","--silent","--show-error","--fail","--connect-timeout","30",
-                "--max-time","600","--request","POST",API+endpoint,"--form-string",f"access_token={TOKEN}",
+                "--max-time","7200","--speed-limit","1024","--speed-time","180","--request","POST",API+endpoint,"--form-string",f"access_token={TOKEN}",
                 "--form",f"file=@{path}","--output",str(Path(tmp)/"upload.json")],capture_output=True)
             if proc.returncode:raise RuntimeError(f"Gitee upload failed: {name} (curl {proc.returncode})")
             print(f"Uploaded {name}",flush=True)
@@ -68,7 +68,7 @@ with tempfile.TemporaryDirectory() as tmp:
         if not url or not url.startswith("https://"):raise RuntimeError(f"Missing download URL: {name}")
         test=Path(tmp)/name
         proc=subprocess.run(["curl","--silent","--show-error","--fail","--location","--connect-timeout","30",
-                             "--max-time","600","--output",str(test),url],capture_output=True)
+                             "--max-time","7200","--speed-limit","1024","--speed-time","180","--output",str(test),url],capture_output=True)
         if proc.returncode or sha(test)!=sha(Path("release")/name):
             raise RuntimeError(f"Public Gitee attachment verification failed: {name}")
     print(f"Verified Gitee release {TAG}",flush=True)
