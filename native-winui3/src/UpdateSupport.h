@@ -45,7 +45,7 @@ namespace gas::updates
     void RemoveFinishedStage(std::filesystem::path const& stage) noexcept;
     int CompareVersions(std::wstring const& left, std::wstring const& right);
     std::optional<Package> FindPackage(Kind kind, std::wstring const& exactTag = {}, bool allowTest = false, Progress const& progress = {},
-                                       bool preferGitee = false, DownloadControl* control = nullptr);
+                                       bool preferGitCode = false, DownloadControl* control = nullptr);
     std::wstring Sha256(std::filesystem::path const& file);
     void DownloadVerified(Package const& package, std::filesystem::path const& archive,
                           Progress const& progress, std::wstring const& requiredHash = {}, DownloadControl* control = nullptr);

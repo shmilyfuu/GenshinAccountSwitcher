@@ -76,7 +76,7 @@ namespace winrt::GenshinAccountSwitcher::implementation
         Microsoft::UI::Dispatching::DispatcherQueueTimer m_reShadeTimer{ nullptr };
         bool m_fpsComponentInstalled{ false };
         bool m_updateChecking{ false };
-        bool m_preferGitee{ false };
+        bool m_preferGitCode{ false };
         std::shared_ptr<gas::updates::DownloadControl> m_downloadControl;
         ULONGLONG m_nextCleanup{ 0 };
         bool m_componentsChecked{ false };

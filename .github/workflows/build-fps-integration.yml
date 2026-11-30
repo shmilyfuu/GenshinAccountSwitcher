@@ -8,7 +8,7 @@ on:
       - 'native-winui3/src/**'
       - 'fps-worker/**'
       - '.github/workflows/build-fps-integration.yml'
-      - '.github/scripts/publish-gitee.py'
+      - '.github/scripts/publish-gitcode.py'
 
 permissions:
   contents: write
@@ -252,8 +252,10 @@ jobs:
             if [[ "$VERSION" == *-test.* ]]; then flags=(--prerelease --latest=false); fi
             gh release create "$VERSION" release/* --target "$GITHUB_SHA" "${flags[@]}" --title "原神账号管理 $VERSION" --notes "Windows x64 发行包。更新保留本地账号数据和 OpenHoYoShade 用户资源。"
           fi
-      - name: Publish Gitee release
+      - name: Publish GitCode release
         env:
-          GITEE_TOKEN: ${{ secrets.GITEE_TOKEN }}
+          GITCODE_TOKEN: ${{ secrets.GITCODE_TOKEN }}
           VERSION: ${{ needs.build.outputs.version }}
-        run: python3 .github/scripts/publish-gitee.py
+        run: |
+          python3 -m pip install requests
+          python3 .github/scripts/publish-gitcode.py

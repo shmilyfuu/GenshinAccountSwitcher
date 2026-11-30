@@ -742,7 +742,7 @@ namespace gas
         return {fps,shade};
     }
 
-    OperationResult AppCore::InstallComponent(bool fps, std::wstring const& tag, updates::Progress const& progress, bool preferGitee, updates::DownloadControl* control) const
+    OperationResult AppCore::InstallComponent(bool fps, std::wstring const& tag, updates::Progress const& progress, bool preferGitCode, updates::DownloadControl* control) const
     {
         fs::path stage;
         std::vector<std::pair<fs::path,fs::path>> replacements;
@@ -785,14 +785,14 @@ namespace gas
                 }
                 if (!cached)
                 {
-                    auto release = updates::FindPackage(updates::Kind::Fps,kAppVersion,true,progress,preferGitee,control);
+                    auto release = updates::FindPackage(updates::Kind::Fps,kAppVersion,true,progress,preferGitCode,control);
                     if (!release) throw std::runtime_error("fps-matching-release-unavailable");
                     updates::DownloadVerified(*release,archive,progress,expected,control);
                 }
             }
             else
             {
-                auto release = updates::FindPackage(updates::Kind::Shade,tag,false,progress,preferGitee,control);
+                auto release = updates::FindPackage(updates::Kind::Shade,tag,false,progress,preferGitCode,control);
                 if (!release) throw std::runtime_error("shade-release-unavailable");
                 installedTag=release->tag;
                 updates::DownloadVerified(*release,archive,progress,{},control);
@@ -883,11 +883,11 @@ namespace gas
         }
     }
 
-    bool AppCore::PreferGitee() const { return LoadSettings().preferGitee; }
+    bool AppCore::PreferGitCode() const { return LoadSettings().preferGitCode; }
 
-    OperationResult AppCore::SetPreferGitee(bool enabled)
+    OperationResult AppCore::SetPreferGitCode(bool enabled)
     {
-        try {auto settings=LoadSettings();settings.preferGitee=enabled;SaveSettings(settings);return OperationResult::Ok(enabled?L"下载来源：Gitee":L"下载来源：GitHub");}
+        try {auto settings=LoadSettings();settings.preferGitCode=enabled;SaveSettings(settings);return OperationResult::Ok(enabled?L"下载来源：GitCode":L"下载来源：GitHub");}
         catch(...) {return OperationResult::Fail(L"下载来源保存失败。");}
     }
 
@@ -1541,7 +1541,7 @@ namespace gas
             settings.manualGamePath = obj.GetNamedString(L"manualGamePath", L"").c_str();
             settings.localReShadeEnabled = obj.GetNamedBoolean(L"localReShadeEnabled", false);
             settings.localReShadeAutoWait = obj.GetNamedBoolean(L"localReShadeAutoWait", false);
-            settings.preferGitee = obj.GetNamedBoolean(L"preferGitee", false);
+            settings.preferGitCode = obj.GetNamedBoolean(L"preferGitCode", obj.GetNamedBoolean(L"preferGitee", false));
         }
         catch (...) {}
         return settings;
@@ -1554,7 +1554,7 @@ namespace gas
         obj.Insert(L"manualGamePath", JsonValue::CreateStringValue(winrt::hstring(settings.manualGamePath)));
         obj.Insert(L"localReShadeEnabled", JsonValue::CreateBooleanValue(settings.localReShadeEnabled));
         obj.Insert(L"localReShadeAutoWait", JsonValue::CreateBooleanValue(settings.localReShadeAutoWait));
-        obj.Insert(L"preferGitee", JsonValue::CreateBooleanValue(settings.preferGitee));
+        obj.Insert(L"preferGitCode", JsonValue::CreateBooleanValue(settings.preferGitCode));
         AtomicWriteTextUtf8(m_settingsFile, obj.Stringify().c_str());
     }
 

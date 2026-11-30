@@ -76,29 +76,40 @@ namespace gas::updates
         bool HashValid(std::wstring const& s){return s.size()==64 && s.find_first_not_of(L"0123456789abcdef")==std::wstring::npos;}
         std::wstring Lower(std::wstring s){for(auto& c:s)c=static_cast<wchar_t>(std::towlower(c));return s;}
 
-        std::wstring Repo(Kind kind,bool mirror)
-        {
-            if(kind==Kind::Shade) return mirror?L"shmilyfuu/openhoyoshade-mirror":L"DuolaD/HoYoShade";
-            return L"shmilyfuu/GenshinAccountSwitcher";
-        }
-
         std::wstring Api(Kind kind,bool mirror)
         {
-            return (mirror?L"https://gitee.com/api/v5/repos/":L"https://api.github.com/repos/")+Repo(kind,mirror);
+            if(mirror)return L"https://api.gitcode.com/api/v5/repos/Ethanshmily/software-releases";
+            return kind==Kind::Shade?L"https://api.github.com/repos/DuolaD/HoYoShade":
+                L"https://api.github.com/repos/shmilyfuu/GenshinAccountSwitcher";
         }
-
+        std::wstring Prefix(Kind kind)
+        {
+            return kind==Kind::Shade?L"openhoyoshade-":L"genshin-account-switcher-";
+        }
+        std::wstring ReleaseTag(Kind kind,std::wstring const& tag,bool mirror)
+        {
+            return mirror?Prefix(kind)+tag:tag;
+        }
+        std::wstring ComponentTag(Kind kind,std::wstring const& tag,bool mirror)
+        {
+            if(!mirror)return tag;
+            auto prefix=Prefix(kind);
+            return tag.starts_with(prefix)?tag.substr(prefix.size()):L"";
+        }
         std::wstring Name(Kind kind,std::wstring const& tag)
         {
             if(kind==Kind::Shade)return L"OpenHoYoShade-"+tag+L".zip";
             if(kind==Kind::Fps)return L"fps-worker.zip";
             return L"GenshinAccountSwitcher-Windows-x64.zip";
         }
-
+        std::wstring GitCodeAsset(std::wstring const& releaseTag,std::wstring const& name)
+        {
+            return L"https://gitcode.com/Ethanshmily/software-releases/releases/download/"+releaseTag+L"/"+name;
+        }
         bool AllowedAsset(std::wstring const& url,bool mirror)
         {
-            if(!mirror)return url.starts_with(L"https://github.com/");
-            return url.starts_with(L"https://gitee.com/")||url.starts_with(L"https://giteeusercontent.com/")||
-                url.starts_with(L"https://gitee.com.cn/");
+            return mirror?url.starts_with(L"https://gitcode.com/Ethanshmily/software-releases/releases/download/"):
+                url.starts_with(L"https://github.com/");
         }
 
         void ReadUrl(std::wstring const& url,size_t limit,ULONGLONG timeout,
@@ -188,34 +199,22 @@ namespace gas::updates
                                            std::wstring const& exact,DownloadControl* control)
         {
             if(control)control->Check();
-            auto tag=StringField(release,L"tag_name");
-            if(!ParseVersion(tag)||BoolField(release,L"draft")||(!exact.empty()&&tag!=exact))
+            const auto remoteTag=StringField(release,L"tag_name");
+            auto tag=ComponentTag(kind,remoteTag,mirror);
+            if(!ParseVersion(tag)||BoolField(release,L"draft")||StringField(release,L"release_status")==L"draft"||(!exact.empty()&&tag!=exact))
                 return {};
-            if(kind!=Kind::Shade&&!allowTest&&(TestTag(tag)||BoolField(release,L"prerelease")))return {};
+            if(kind!=Kind::Shade&&!allowTest&&(TestTag(tag)||BoolField(release,L"prerelease")||StringField(release,L"release_status")==L"pre"))return {};
             if(kind==Kind::Shade&&TestTag(tag))return {};
             auto name=Name(kind,tag);
-            auto assets=ArrayField(release,mirror?L"attach_files":L"assets");
-            if(mirror&&assets.Size()==0)assets=ArrayField(release,L"assets");
-            if(mirror&&assets.Size()==0)assets=ArrayField(release,L"attachments");
-            if(mirror&&assets.Size()==0)
-            {
-                auto idValue=release.GetNamedValue(L"id",JsonValue::CreateNullValue());
-                std::wstring id;
-                if(idValue.ValueType()==JsonValueType::Number)id=std::to_wstring(static_cast<unsigned long long>(idValue.GetNumber()));
-                else if(idValue.ValueType()==JsonValueType::String)id=W(idValue.GetString());
-                if(id.empty()||id.find_first_not_of(L"0123456789")!=std::wstring::npos)return {};
-                auto response=JsonValue::Parse(winrt::to_hstring(Text(Api(kind,true)+L"/releases/"+id+L"/attach_files",4*1024*1024,control)));
-                if(response.ValueType()!=JsonValueType::Array)return {};
-                assets=response.GetArray();
-            }
+            auto assets=ArrayField(release,L"assets");
             Package p{kind,tag,name,L"",L"",L"",mirror};
             for(auto const& item:assets)
             {
                 auto a=item.GetObject();
                 const auto n=StringField(a,L"name");
                 if(n!=name&&n!=name+L".sha256")continue;
-                auto url=StringField(a,L"browser_download_url");
-                if(url.empty())url=StringField(a,L"browserDownloadUrl");
+                auto url=mirror?GitCodeAsset(remoteTag,n):StringField(a,L"browser_download_url");
+                if(url.empty()&&!mirror)url=StringField(a,L"browserDownloadUrl");
                 if(!AllowedAsset(url,mirror))continue;
                 if(n==name)
                 {
@@ -235,24 +234,31 @@ namespace gas::updates
             if(!exact.empty())
             {
                 if(!ParseVersion(exact))throw std::runtime_error("invalid-release-tag");
-                auto value=JsonValue::Parse(winrt::to_hstring(Text(base+L"/tags/"+exact,4*1024*1024,control)));
+                auto value=JsonValue::Parse(winrt::to_hstring(Text(base+L"/tags/"+ReleaseTag(kind,exact,mirror),4*1024*1024,control)));
                 if(value.ValueType()!=JsonValueType::Object)return {};
                 return FromRelease(value.GetObject(),kind,mirror,allowTest,exact,control);
             }
-            auto array=JsonArray::Parse(winrt::to_hstring(Text(base+L"?per_page=100",4*1024*1024,control)));
-            // Sort metadata first, so a Gitee attachment query is made only for the newest eligible releases.
             std::vector<std::pair<Version,JsonObject>> ordered;
-            for(auto const& item:array)
+            for(unsigned page=1;;++page)
             {
-                auto r=item.GetObject();
-                auto tag=StringField(r,L"tag_name");
-                if(auto v=ParseVersion(tag))
+                if(control)control->Check();
+                auto query=base+L"?per_page=100";
+                if(mirror)query+=L"&direction=desc&page="+std::to_wstring(page);
+                auto array=JsonArray::Parse(winrt::to_hstring(Text(query,4*1024*1024,control)));
+                for(auto const& item:array)
                 {
-                    if(BoolField(r,L"draft"))continue;
-                    if(kind!=Kind::Shade&&!allowTest&&(TestTag(tag)||BoolField(r,L"prerelease")))continue;
-                    if(kind==Kind::Shade&&TestTag(tag))continue;
-                    ordered.emplace_back(*v,r);
+                    auto r=item.GetObject();
+                    auto tag=ComponentTag(kind,StringField(r,L"tag_name"),mirror);
+                    if(auto v=ParseVersion(tag))
+                    {
+                        if(BoolField(r,L"draft")||StringField(r,L"release_status")==L"draft")continue;
+                        if(kind!=Kind::Shade&&!allowTest&&(TestTag(tag)||BoolField(r,L"prerelease")||StringField(r,L"release_status")==L"pre"))continue;
+                        if(kind==Kind::Shade&&TestTag(tag))continue;
+                        ordered.emplace_back(*v,r);
+                    }
                 }
+                if(!mirror||array.Size()<100)break;
+                if(page>=100)throw std::runtime_error("release-list-limit");
             }
             std::sort(ordered.begin(),ordered.end(),[](auto const& a,auto const& b){return a.first>b.first;});
             std::string error;
@@ -266,7 +272,7 @@ namespace gas::updates
             return {};
         }
 
-        std::wstring Platform(bool mirror){return mirror?L"Gitee":L"GitHub";}
+        std::wstring Platform(bool mirror){return mirror?L"GitCode":L"GitHub";}
         void DownloadOne(Package const& p,fs::path const& archive,Progress const& progress,std::wstring const& requiredHash,DownloadControl* control)
         {
             progress(L"正在获取校验文件 · "+Platform(p.mirror),-1);
@@ -419,14 +425,14 @@ namespace gas::updates
         return *a<*b?-1:*a>*b?1:0;
     }
 
-    std::optional<Package> FindPackage(Kind kind,std::wstring const& exactTag,bool allowTest,Progress const& progress,bool preferGitee,DownloadControl* control)
+    std::optional<Package> FindPackage(Kind kind,std::wstring const& exactTag,bool allowTest,Progress const& progress,bool preferGitCode,DownloadControl* control)
     {
         if(control)control->Check();
-        const auto platform=Platform(preferGitee);
+        const auto platform=Platform(preferGitCode);
         if(progress)progress(L"正在检查 "+KindName(kind)+L" · "+platform,-1);
         try
         {
-            if(auto p=Source(kind,preferGitee,exactTag,allowTest,control))return p;
+            if(auto p=Source(kind,preferGitCode,exactTag,allowTest,control))return p;
             throw std::runtime_error("没有完整的可下载发行包");
         }
         catch(DownloadCancelled const&){throw;}

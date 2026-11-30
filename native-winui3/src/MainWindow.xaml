@@ -59,7 +59,7 @@
                             <MenuFlyoutSeparator />
                             <MenuFlyoutItem Text="下载来源" IsEnabled="False" />
                             <RadioMenuFlyoutItem x:Name="GitHubSourceItem" Text="GitHub" GroupName="DownloadSource" IsChecked="True" Click="OnDownloadSourceClick"/>
-                            <RadioMenuFlyoutItem x:Name="GiteeSourceItem" Text="Gitee" GroupName="DownloadSource" Click="OnDownloadSourceClick"/>
+                            <RadioMenuFlyoutItem x:Name="GitCodeSourceItem" Text="GitCode" GroupName="DownloadSource" Click="OnDownloadSourceClick"/>
                             <MenuFlyoutSeparator />
                             <MenuFlyoutItem x:Name="UpdateMenuItem" Text="更新所选账号登录态" Click="OnUpdateClick" />
                             <MenuFlyoutItem x:Name="RenameMenuItem" Text="重命名所选账号" Click="OnRenameClick" />

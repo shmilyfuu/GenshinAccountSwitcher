@@ -97,9 +97,9 @@ namespace winrt::GenshinAccountSwitcher::implementation
         {
             gas::diagnostics::TraceStartup("MainWindow.core-initialize.begin");
             m_core.Initialize();
-            m_preferGitee=m_core.PreferGitee();
-            GitHubSourceItem().IsChecked(!m_preferGitee);
-            GiteeSourceItem().IsChecked(m_preferGitee);
+            m_preferGitCode=m_core.PreferGitCode();
+            GitHubSourceItem().IsChecked(!m_preferGitCode);
+            GitCodeSourceItem().IsChecked(m_preferGitCode);
             gas::diagnostics::TraceStartup("MainWindow.core-initialize.complete");
             m_initialized = true;
             RefreshLaunchSettingsUi();
@@ -458,7 +458,7 @@ namespace winrt::GenshinAccountSwitcher::implementation
         CheckUpdateMenuItem().IsEnabled(m_initialized && !m_updateChecking && !m_installingComponent && !m_operationBusy && !m_appExiting);
         const bool sourceAllowed=m_initialized && !m_updateChecking && !m_installingComponent && !m_operationBusy && !m_appExiting;
         GitHubSourceItem().IsEnabled(sourceAllowed);
-        GiteeSourceItem().IsEnabled(sourceAllowed);
+        GitCodeSourceItem().IsEnabled(sourceAllowed);
         CheckUpdateMenuItem().Text(ManagerUpdateAvailable() ? L"检查更新（发现新版本）" : L"检查更新");
         if (m_fpsControlsReady)
         {
@@ -1347,7 +1347,7 @@ namespace winrt::GenshinAccountSwitcher::implementation
         if (!fps) { StopReShadeWait(); m_reShadeRetryBlocked = false; }
         auto control=std::make_shared<gas::updates::DownloadControl>();
         m_downloadControl=control;
-        const bool preferGitee=m_preferGitee;
+        const bool preferGitCode=m_preferGitCode;
         ComponentProgress().Visibility(Visibility::Visible);
         SetComponentProgress(L"正在准备组件…",-1);
         auto queue = DispatcherQueue();
@@ -1360,7 +1360,7 @@ namespace winrt::GenshinAccountSwitcher::implementation
             {
                 if (auto self = weak.get();self&&self->m_downloadControl==control) self->SetComponentProgress(status,fraction);
             });
-        },preferGitee,control.get());
+        },preferGitCode,control.get());
         co_await ui;
         m_installingComponent = false;
         m_downloadControl.reset();
@@ -1408,19 +1408,19 @@ namespace winrt::GenshinAccountSwitcher::implementation
     void MainWindow::OnDownloadSourceClick(IInspectable const&, RoutedEventArgs const&)
     {
         if(m_updateChecking||m_installingComponent||m_operationBusy||m_appExiting)return;
-        const bool selected=GiteeSourceItem().IsChecked();
-        if(selected==m_preferGitee)return;
-        auto result=m_core.SetPreferGitee(selected);
+        const bool selected=GitCodeSourceItem().IsChecked();
+        if(selected==m_preferGitCode)return;
+        auto result=m_core.SetPreferGitCode(selected);
         if(result.success)
         {
-            m_preferGitee=selected;
+            m_preferGitCode=selected;
             m_managerLatest.reset();
             m_shadeLatest.reset();
             m_lastOfferedManager.clear();
             ReShadeLatestText().Text(L"请检查当前来源的可用版本");
         }
-        GitHubSourceItem().IsChecked(!m_preferGitee);
-        GiteeSourceItem().IsChecked(m_preferGitee);
+        GitHubSourceItem().IsChecked(!m_preferGitCode);
+        GitCodeSourceItem().IsChecked(m_preferGitCode);
         UpdateButtonStates();
         SetStatus(result.message);
     }
@@ -1480,7 +1480,7 @@ namespace winrt::GenshinAccountSwitcher::implementation
         SetComponentProgress(L"正在检查软件及组件更新…",-1);
         std::optional<gas::updates::Package> app,shade;
         bool appOk=false,shadeOk=false;
-        const bool preferGitee=m_preferGitee;
+        const bool preferGitCode=m_preferGitCode;
         std::wstring appError,shadeError;
         auto queue=DispatcherQueue();
         auto weak=get_weak();
@@ -1491,13 +1491,13 @@ namespace winrt::GenshinAccountSwitcher::implementation
         try
         {
             const bool preview=std::wstring(gas::kAppVersion).find(L"-test.")!=std::wstring::npos;
-            app=gas::updates::FindPackage(gas::updates::Kind::Manager,{},preview,progress,preferGitee,control.get());
+            app=gas::updates::FindPackage(gas::updates::Kind::Manager,{},preview,progress,preferGitCode,control.get());
             appOk=app.has_value();
         }catch(std::exception const& e){appError=winrt::to_hstring(e.what()).c_str();}
         catch(...){appError=L"版本查询异常";}
         if(!control->Cancelled())try
         {
-            shade=gas::updates::FindPackage(gas::updates::Kind::Shade,{},false,progress,preferGitee,control.get());
+            shade=gas::updates::FindPackage(gas::updates::Kind::Shade,{},false,progress,preferGitCode,control.get());
             shadeOk=shade.has_value();
         }catch(std::exception const& e){shadeError=winrt::to_hstring(e.what()).c_str();}
         catch(...){shadeError=L"版本查询异常";}
@@ -1523,8 +1523,8 @@ namespace winrt::GenshinAccountSwitcher::implementation
         UpdateButtonStates();
         const bool newer=ManagerUpdateAvailable();
         std::wstring info=appOk?(newer?L"管理器发现新版本："+m_managerLatest->tag:L"管理器已是最新版本"):L"管理器版本检测失败："+appError;
-        if(appOk)info+=m_managerLatest->mirror?L"（Gitee）":L"（GitHub）";
-        if(shadeOk)info+=L"\nOpenHoYoShade 可用版本："+m_shadeLatest->tag+(m_shadeLatest->mirror?L"（Gitee）":L"（GitHub）");
+        if(appOk)info+=m_managerLatest->mirror?L"（GitCode）":L"（GitHub）";
+        if(shadeOk)info+=L"\nOpenHoYoShade 可用版本："+m_shadeLatest->tag+(m_shadeLatest->mirror?L"（GitCode）":L"（GitHub）");
         else info+=L"\nOpenHoYoShade 版本检测失败："+shadeError;
         if(!m_fpsComponentInstalled)info+=L"\n帧率组件需要下载或修复";
         if(!m_localReShadeInstalled)info+=L"\nOpenHoYoShade 需要下载或修复";
