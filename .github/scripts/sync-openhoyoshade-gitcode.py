@@ -1,6 +1,7 @@
 import hashlib
 import os
 import re
+import subprocess
 import time
 from pathlib import Path
 from urllib.parse import quote, urlsplit
@@ -27,9 +28,12 @@ def api(method, path="", *, params=None, data=None, allowed=(200,)):
         raise RuntimeError(f"GitCode {method} {path}: network error") from None
     if r.status_code not in allowed:
         raise RuntimeError(f"GitCode {method} {path}: HTTP {r.status_code}")
-    if r.status_code==404:
+    if method == "DELETE" or r.status_code in (204, 404):
         return None
-    return r.json()
+    try:
+        return r.json()
+    except ValueError:
+        raise RuntimeError(f"GitCode {method} {path}: HTTP {r.status_code}, invalid JSON response") from None
 
 def sha(p):
     with p.open("rb") as f:
@@ -127,14 +131,21 @@ def main():
         if urlsplit(url).scheme!="https":
             raise RuntimeError("Insecure upload URL")
         print(f"Uploading {n} ({(root/n).stat().st_size} bytes)",flush=True)
+        args=["curl","--silent","--output",os.devnull,"--write-out","%{http_code}",
+              "--connect-timeout","20","--max-time","180","--upload-file",str(root/n)]
+        for key,value in upload["headers"].items():
+            args.extend(["--header",f"{key}: {value}"])
+        args.extend(["--url",url])
         try:
-            with (root/n).open("rb") as f:
-                response=requests.put(url,headers=upload["headers"],data=f,timeout=(30,300),allow_redirects=False)
-        except requests.RequestException:
-            raise RuntimeError(f"Upload network error: {n}") from None
-        if response.status_code not in (200,201,204):
-            raise RuntimeError(f"Upload {n}: HTTP {response.status_code}")
-        print(f"Uploaded {n}: HTTP {response.status_code}",flush=True)
+            response=subprocess.run(args,capture_output=True,text=True,timeout=190)
+        except subprocess.TimeoutExpired:
+            raise RuntimeError(f"Upload deadline exceeded: {n}") from None
+        if response.returncode:
+            raise RuntimeError(f"Upload network error: {n}, curl exit {response.returncode}")
+        code=response.stdout.strip()
+        if code not in ("200","201","204"):
+            raise RuntimeError(f"Upload {n}: HTTP {code}")
+        print(f"Uploaded {n}: HTTP {code}",flush=True)
     for i in range(12):
         release=api("GET",f"/releases/tags/{TAG}")
         assets={a.get("name"):a for a in release.get("assets",[])}

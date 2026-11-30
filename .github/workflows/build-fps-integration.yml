@@ -205,7 +205,7 @@ jobs:
     needs: build
     if: (github.ref == 'refs/heads/main' && !contains(needs.build.outputs.version, '-test.') && github.event.head_commit.message == format('Release {0}', needs.build.outputs.version)) || (github.ref == 'refs/heads/feature/genshin-reshade-auto-wait' && contains(needs.build.outputs.version, '-test.') && github.event.head_commit.message == format('Publish preview {0}', needs.build.outputs.version))
     runs-on: ubuntu-latest
-    timeout-minutes: 300
+    timeout-minutes: 20
     permissions:
       contents: write
     steps:
