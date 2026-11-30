@@ -85,6 +85,7 @@ namespace winrt::GenshinAccountSwitcher::implementation
             throw;
         }
         Title(L"原神账号切换器");
+        AppSubtitleText().Text(H(std::wstring(L"国服 · 本地账号管理 ") + gas::kAppVersion));
 
         if (auto hwnd = WindowHandle())
         {
@@ -1082,8 +1083,6 @@ namespace winrt::GenshinAccountSwitcher::implementation
             ReShadeVersionText().Text(L"无法读取框架状态");
         }
         m_refreshingReShade = false;
-        if (!m_reShadeEnabled || !m_reShadeAutoWait)
-            SetReShadeWaitStatus(L"自动等待已关闭");
         UpdateButtonStates();
     }
 
@@ -1096,12 +1095,6 @@ namespace winrt::GenshinAccountSwitcher::implementation
         RefreshLaunchSettingsUi();
         SetStatus(result.message);
         if (!result.success) ShowMessage(L"ReShade 设置", result.message);
-    }
-
-    void MainWindow::SetReShadeWaitStatus(std::wstring const& text)
-    {
-        if (ReShadeWaitText().Text() != H(text))
-            ReShadeWaitText().Text(H(text));
     }
 
     void MainWindow::StopReShadeWait() noexcept
@@ -1135,7 +1128,6 @@ namespace winrt::GenshinAccountSwitcher::implementation
         m_reShadeRetryBlocked = false;
         m_reShadeStarting = true;
         m_reShadeError.clear();
-        SetReShadeWaitStatus(L"正在准备 ReShade…");
         UpdateButtonStates();
         winrt::handle process;
         gas::OperationResult result;
@@ -1159,12 +1151,11 @@ namespace winrt::GenshinAccountSwitcher::implementation
             if (process) m_core.StopCompanion(process);
             m_reShadeRetryBlocked = true;
             m_reShadeError = result.message.empty() ? L"未取得注入器进程。" : result.message;
-            SetReShadeWaitStatus(L"等待失败：" + m_reShadeError);
+            SetStatus(L"ReShade 等待失败：" + m_reShadeError);
             UpdateButtonStates();
             co_return false;
         }
         m_reShadeProcess = std::move(process);
-        SetReShadeWaitStatus(m_core.IsGameRunning() ? L"游戏运行中" : L"等待游戏启动");
         UpdateButtonStates();
         co_return true;
     }
@@ -1177,7 +1168,7 @@ namespace winrt::GenshinAccountSwitcher::implementation
         {
             m_reShadeStarting = false;
             m_reShadeRetryBlocked = true;
-            SetReShadeWaitStatus(L"自动等待失败，请重新启用。");
+            SetStatus(L"ReShade 自动等待失败，请重新启用。");
             UpdateButtonStates();
         }
     }
@@ -1194,7 +1185,6 @@ namespace winrt::GenshinAccountSwitcher::implementation
                 m_reShadeSawGame = true;
                 if (m_reShadeProcess && WaitForSingleObject(m_reShadeProcess.get(), 0) != WAIT_TIMEOUT)
                     m_reShadeProcess.close();
-                SetReShadeWaitStatus(m_reShadeEnabled ? L"游戏运行中" : L"ReShade 已关闭");
                 return;
             }
             if (m_reShadeSawGame)
@@ -1206,38 +1196,21 @@ namespace winrt::GenshinAccountSwitcher::implementation
             if (m_reShadeProcess)
             {
                 if (WaitForSingleObject(m_reShadeProcess.get(), 0) == WAIT_TIMEOUT)
-                {
-                    SetReShadeWaitStatus(L"等待游戏启动");
                     return;
-                }
                 if (m_launchPending || m_operationBusy) return;
                 m_reShadeProcess.close();
                 m_reShadeRetryBlocked = true;
-                SetReShadeWaitStatus(L"等待进程已退出，请重新启用自动等待。");
+                SetStatus(L"ReShade 等待进程已退出，请重新启用自动注入。");
             }
-            if (!automatic)
-            {
-                SetReShadeWaitStatus(L"自动等待已关闭");
-                return;
-            }
-            if (m_reShadeRetryBlocked) return;
-            if (!m_localReShadeInstalled)
-            {
-                SetReShadeWaitStatus(L"请先安装 OpenHoYoShade");
-                return;
-            }
+            if (!automatic || m_reShadeRetryBlocked || !m_localReShadeInstalled) return;
             if (m_operationBusy || m_launchPending || m_settlementRunning || m_settlementFailed) return;
-            if (m_core.ResolveGameExecutable().empty())
-            {
-                SetReShadeWaitStatus(L"请先选择游戏目录");
-                return;
-            }
+            if (m_core.ResolveGameExecutable().empty()) return;
             ArmReShadeAsync();
         }
         catch (...)
         {
             m_reShadeRetryBlocked = true;
-            SetReShadeWaitStatus(L"自动等待异常，请重新启用。");
+            SetStatus(L"ReShade 自动等待异常，请重新启用。");
         }
     }
 

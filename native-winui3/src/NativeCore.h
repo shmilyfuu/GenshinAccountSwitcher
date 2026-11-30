@@ -10,6 +10,8 @@
 
 namespace gas
 {
+    inline constexpr wchar_t kAppVersion[] = L"v1.2.0-test.1";
+
     struct RegistryValueBlob
     {
         bool exists{ false };

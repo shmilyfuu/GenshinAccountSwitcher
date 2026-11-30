@@ -121,7 +121,6 @@ namespace winrt::GenshinAccountSwitcher::implementation
         winrt::fire_and_forget ArmReShadeAsync();
         void OnReShadeTick(Microsoft::UI::Dispatching::DispatcherQueueTimer const&, IInspectable const&);
         void StopReShadeWait() noexcept;
-        void SetReShadeWaitStatus(std::wstring const& text);
         void InitializeFpsControls();
         void SaveFpsSettings();
         void UpdateFpsInputs();
