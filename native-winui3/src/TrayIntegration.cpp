@@ -633,6 +633,7 @@ namespace winrt::GenshinAccountSwitcher::implementation
                 popup.Close();
             }
             if (self->m_reShadeTimer) self->m_reShadeTimer.Stop();
+            if (self->m_updateTimer) self->m_updateTimer.Stop();
             self->StopReShadeWait();
             self->CloseFpsWorkerHandle();
             self->RemoveTrayIcon();

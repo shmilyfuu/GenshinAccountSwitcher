@@ -32,7 +32,7 @@
                     <TextBlock Text="原神账号管理"
                                Style="{StaticResource TitleTextBlockStyle}"
                                FontSize="24" />
-                    <TextBlock x:Name="AppSubtitleText" Text="国服 · 本地账号管理"
+                    <TextBlock x:Name="AppSubtitleText" Text="本地账号管理"
                                Style="{StaticResource CaptionTextBlockStyle}"
                                Opacity="0.62" />
                 </StackPanel>
@@ -48,7 +48,7 @@
                     <Button.Flyout>
                         <MenuFlyout>
                             <MenuFlyoutItem Text="刷新状态" Click="OnRefreshClick" />
-                            <MenuFlyoutItem x:Name="CheckUpdateMenuItem" Text="检查更新" IsEnabled="False" />
+                            <MenuFlyoutItem x:Name="CheckUpdateMenuItem" Text="检查更新" IsEnabled="False" Click="OnCheckUpdateClick" />
                             <MenuFlyoutSeparator />
                             <MenuFlyoutItem x:Name="UpdateMenuItem" Text="更新所选账号登录态" Click="OnUpdateClick" />
                             <MenuFlyoutItem x:Name="RenameMenuItem" Text="重命名所选账号" Click="OnRenameClick" />
@@ -293,6 +293,7 @@
                                 <StackPanel Spacing="8" HorizontalAlignment="Stretch">
                                     <TextBlock x:Name="ReShadeVersionText" Text="OpenHoYoShade · 框架未安装"
                                                Style="{StaticResource CaptionTextBlockStyle}" Opacity="0.72" TextWrapping="Wrap"/>
+                                    <TextBlock x:Name="ReShadeLatestText" Text="正在检查版本…" Style="{StaticResource CaptionTextBlockStyle}" Opacity="0.72" TextWrapping="Wrap"/>
                             <Button x:Name="ReShadeManageButton" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center">
                                 <StackPanel Orientation="Horizontal" Spacing="8">
                                     <FontIcon Glyph="&#xE8B7;" FontSize="16"/>
@@ -316,7 +317,7 @@
                                     </StackPanel>
                                     <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right">
                                         <Button x:Name="ReShadeDownloadButton" Content="下载" Tag="ReShade" Click="OnComponentDownloadClick"/>
-                                        <Button Content="更新" IsEnabled="False" Style="{StaticResource AccentButtonStyle}"/>
+                                        <Button x:Name="ReShadeUpdateButton" Content="更新" IsEnabled="False" Style="{StaticResource AccentButtonStyle}" Click="OnReShadeUpdateClick"/>
                                     </StackPanel>
                                 </StackPanel>
                             </Expander>
@@ -330,7 +331,7 @@
                     HorizontalAlignment="Stretch" Click="OnSwitchLaunchClick"/>
             <StackPanel x:Name="ComponentProgress" Grid.Row="3" Grid.ColumnSpan="2" Spacing="4" Margin="0,10,0,0" Visibility="Collapsed">
                 <TextBlock x:Name="ComponentProgressText" Style="{StaticResource CaptionTextBlockStyle}" TextWrapping="Wrap"/>
-                <ProgressBar IsIndeterminate="True"/>
+                <ProgressBar x:Name="ComponentProgressBar" Minimum="0" Maximum="100" IsIndeterminate="True"/>
             </StackPanel>
             <TextBlock x:Name="StatusText"
                        Grid.Row="4"

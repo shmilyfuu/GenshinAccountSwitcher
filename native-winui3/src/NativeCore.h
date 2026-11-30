@@ -7,10 +7,11 @@
 #include <optional>
 #include <filesystem>
 #include <functional>
+#include "UpdateSupport.h"
 
 namespace gas
 {
-    inline constexpr wchar_t kAppVersion[] = L"v1.2.0-test.1";
+    inline constexpr wchar_t kAppVersion[] = L"v1.2.0-test.2";
 
     struct RegistryValueBlob
     {
@@ -122,7 +123,9 @@ namespace gas
         std::filesystem::path LocalReShadeDirectory() const;
         bool LocalReShadeInstalled() const;
         std::wstring FpsMissingFiles() const;
-        OperationResult InstallComponent(bool fps, std::function<void(std::wstring const&)> const& progress) const;
+        OperationResult InstallComponent(bool fps, std::wstring const& tag, updates::Progress const& progress) const;
+        std::wstring LocalReShadeRelease() const;
+        std::pair<std::wstring,std::wstring> VerifyInstalledComponents() const;
         std::wstring LocalReShadeMissingFiles() const;
         bool LocalReShadeEnabled() const;
         bool LocalReShadeAutoWait() const;

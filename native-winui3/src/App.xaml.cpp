@@ -2,6 +2,7 @@
 #include "App.xaml.h"
 #include "MainWindow.xaml.h"
 #include "StartupDiagnostics.h"
+#include "UpdateSupport.h"
 #include <microsoft.ui.xaml.window.h>
 #include <cmath>
 
@@ -119,6 +120,11 @@ namespace winrt::GenshinAccountSwitcher::implementation
         gas::diagnostics::TraceStartup("OnLaunched.begin");
         try
         {
+            if (gas::updates::IsApplyInvocation())
+            {
+                gas::updates::RunApplyWindow(m_window);
+                co_return;
+            }
             using Microsoft::Windows::AppLifecycle::AppInstance;
             gas::diagnostics::TraceStartup("OnLaunched.single-instance.begin");
             auto mainInstance = AppInstance::FindOrRegisterForKey(L"shmilyfuu.GenshinAccountSwitcher");

@@ -156,7 +156,7 @@ namespace winrt::GenshinAccountSwitcher::implementation
 
     void MainWindow::EnsureFpsWorkerRunning()
     {
-        if (!m_fpsEnabled || m_appExiting) return;
+        if (!m_fpsEnabled || m_appExiting || !m_componentsChecked) return;
         if (m_fpsWorkerProcess)
         {
             if (WaitForSingleObject(m_fpsWorkerProcess, 0) == WAIT_TIMEOUT)
@@ -165,7 +165,7 @@ namespace winrt::GenshinAccountSwitcher::implementation
         }
 
         auto executable = m_core.BaseDirectory() / L"fps-worker" / L"GenshinFpsWorker.exe";
-        if (!m_core.FpsMissingFiles().empty())
+        if (!m_fpsComponentInstalled || !m_core.FpsMissingFiles().empty())
         {
             m_fpsWorkerLaunchFailed = true;
             return;

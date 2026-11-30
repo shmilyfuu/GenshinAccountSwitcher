@@ -28,6 +28,8 @@ namespace winrt::GenshinAccountSwitcher::implementation
         void OnReShadeAutoWaitChanged(IInspectable const&, Microsoft::UI::Xaml::RoutedEventArgs const&);
         void OnOpenReShadeDirectoryClick(IInspectable const&, Microsoft::UI::Xaml::RoutedEventArgs const&);
         void OnComponentDownloadClick(IInspectable const&, Microsoft::UI::Xaml::RoutedEventArgs const&);
+        void OnCheckUpdateClick(IInspectable const&, Microsoft::UI::Xaml::RoutedEventArgs const&);
+        void OnReShadeUpdateClick(IInspectable const&, Microsoft::UI::Xaml::RoutedEventArgs const&);
         void OnOpenDataDirectoryClick(IInspectable const&, Microsoft::UI::Xaml::RoutedEventArgs const&);
         void OnOpenLogClick(IInspectable const&, Microsoft::UI::Xaml::RoutedEventArgs const&);
 
@@ -71,6 +73,12 @@ namespace winrt::GenshinAccountSwitcher::implementation
         std::wstring m_reShadeError;
         Microsoft::UI::Dispatching::DispatcherQueueTimer m_reShadeTimer{ nullptr };
         bool m_fpsComponentInstalled{ false };
+        bool m_updateChecking{ false };
+        bool m_componentsChecked{ false };
+        std::wstring m_fpsIntegrityIssue, m_shadeIntegrityIssue;
+        std::optional<gas::updates::Package> m_managerLatest, m_shadeLatest;
+        std::wstring m_lastOfferedManager;
+        Microsoft::UI::Dispatching::DispatcherQueueTimer m_updateTimer{ nullptr };
         int m_fpsTarget{ 120 };
         bool m_fpsWorkerLaunchFailed{ false };
         bool m_fpsConfigWriteFailed{ false };
@@ -115,7 +123,12 @@ namespace winrt::GenshinAccountSwitcher::implementation
         bool IsInteractionBlocked() const;
         winrt::fire_and_forget LaunchGameFromUi();
         winrt::Windows::Foundation::IAsyncOperation<bool> LaunchConfiguredGameAsync();
-        winrt::fire_and_forget InstallComponentAsync(bool fps);
+        winrt::fire_and_forget InstallComponentAsync(bool fps, bool update = false);
+        winrt::fire_and_forget CheckUpdatesAsync(bool manual);
+        winrt::fire_and_forget UpdateManagerAsync(gas::updates::Package package);
+        void SetComponentProgress(std::wstring const& status, double fraction);
+        bool ShadeUpdateAvailable() const;
+        bool ManagerUpdateAvailable() const;
         void RefreshLaunchSettingsUi();
         winrt::Windows::Foundation::IAsyncOperation<bool> EnsureReShadeReadyAsync();
         winrt::fire_and_forget ArmReShadeAsync();

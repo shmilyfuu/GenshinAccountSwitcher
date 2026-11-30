@@ -85,7 +85,7 @@ namespace winrt::GenshinAccountSwitcher::implementation
             throw;
         }
         Title(L"原神账号切换器");
-        AppSubtitleText().Text(H(std::wstring(L"国服 · 本地账号管理 ") + gas::kAppVersion));
+        AppSubtitleText().Text(H(std::wstring(L"本地账号管理 ") + gas::kAppVersion));
 
         if (auto hwnd = WindowHandle())
         {
@@ -175,6 +175,7 @@ namespace winrt::GenshinAccountSwitcher::implementation
                 gas::diagnostics::TraceStartup("Window.initial-settlement.request");
                 SettleAndReconcileAsync(true);
             }
+            CheckUpdatesAsync(false);
             gas::diagnostics::TraceStartup("Window.first-activation.complete");
             return;
         }
@@ -449,7 +450,11 @@ namespace winrt::GenshinAccountSwitcher::implementation
         ReShadeAutoWaitToggle().IsEnabled(allowed && m_reShadeEnabled && m_localReShadeInstalled);
         ReShadeManageButton().IsEnabled(m_initialized);
         FpsDownloadButton().IsEnabled(allowed);
-        ReShadeDownloadButton().IsEnabled(allowed);
+        ReShadeDownloadButton().IsEnabled(allowed && !m_updateChecking);
+        FpsDownloadButton().IsEnabled(allowed && !m_updateChecking);
+        ReShadeUpdateButton().IsEnabled(allowed && !m_updateChecking && ShadeUpdateAvailable());
+        CheckUpdateMenuItem().IsEnabled(m_initialized && !m_updateChecking && !m_installingComponent && !m_appExiting);
+        CheckUpdateMenuItem().Text(ManagerUpdateAvailable() ? L"检查更新（发现新版本）" : L"检查更新");
         if (m_fpsControlsReady)
         {
             FpsToggle().IsEnabled(!m_operationBusy && (m_fpsComponentInstalled || m_fpsEnabled));
@@ -478,6 +483,11 @@ namespace winrt::GenshinAccountSwitcher::implementation
         m_reShadeTimer.IsRepeating(true);
         m_reShadeTimer.Tick({ this, &MainWindow::OnReShadeTick });
         m_reShadeTimer.Start();
+        m_updateTimer = queue.CreateTimer();
+        m_updateTimer.Interval(std::chrono::hours(1));
+        m_updateTimer.IsRepeating(true);
+        m_updateTimer.Tick([this](auto const&, auto const&) { if (!m_operationBusy) CheckUpdatesAsync(false); });
+        m_updateTimer.Start();
     }
 
     void MainWindow::OnMonitorTick(Microsoft::UI::Dispatching::DispatcherQueueTimer const&, IInspectable const&)
@@ -1058,11 +1068,11 @@ namespace winrt::GenshinAccountSwitcher::implementation
             if (path.empty()) GameDirectoryExpander().IsExpanded(true);
 
             const auto fpsMissing = m_core.FpsMissingFiles();
-            m_fpsComponentInstalled = fpsMissing.empty();
-            FpsComponentText().Text(H(m_fpsComponentInstalled ? L"组件已安装" : L"缺少文件：\n" + fpsMissing));
+            m_fpsComponentInstalled = fpsMissing.empty() && m_fpsIntegrityIssue.empty();
+            FpsComponentText().Text(H(m_fpsComponentInstalled ? L"组件已安装" : fpsMissing.empty() ? m_fpsIntegrityIssue : L"缺少文件：\n" + fpsMissing));
             FpsDownloadButton().Content(box_value(m_fpsComponentInstalled ? L"重新下载" : L"下载 / 修复"));
             const auto missing = m_core.LocalReShadeMissingFiles();
-            m_localReShadeInstalled = missing.empty();
+            m_localReShadeInstalled = missing.empty() && m_shadeIntegrityIssue.empty();
             ReShadeDownloadButton().Content(box_value(m_localReShadeInstalled ? L"重新下载" : L"下载 / 修复"));
             m_reShadeEnabled = m_core.LocalReShadeEnabled();
             m_reShadeAutoWait = m_core.LocalReShadeAutoWait();
@@ -1072,10 +1082,13 @@ namespace winrt::GenshinAccountSwitcher::implementation
             ReShadeAutoWaitStateText().Text(m_reShadeEnabled && m_reShadeAutoWait ? L"已启用" : L"已关闭");
             auto version = m_localReShadeInstalled ? m_core.LocalReShadeVersion() : std::wstring{};
             if (!m_localReShadeInstalled)
-                ReShadeVersionText().Text(H(L"OpenHoYoShade · 缺少文件：\n" + missing));
+                ReShadeVersionText().Text(H(missing.empty() ? m_shadeIntegrityIssue : L"OpenHoYoShade · 缺少文件：\n" + missing));
             else
-                ReShadeVersionText().Text(H(version.empty() ? L"OpenHoYoShade · 框架已安装" :
-                    L"OpenHoYoShade · ReShade " + version));
+            {
+                auto installed = m_core.LocalReShadeRelease();
+                ReShadeVersionText().Text(H(L"已安装：" + (installed.empty() ? std::wstring(L"发行版本未记录") : installed) +
+                    (version.empty() ? std::wstring{} : L" · ReShade " + version)));
+            }
         }
         catch (...)
         {
@@ -1134,7 +1147,7 @@ namespace winrt::GenshinAccountSwitcher::implementation
         try
         {
             auto local = m_core.GetLocalReShadeSettings();
-            if (!local.enabled || !m_core.LocalReShadeInstalled())
+            if (!local.enabled || !m_localReShadeInstalled || !m_core.LocalReShadeInstalled())
                 result = gas::OperationResult::Fail(L"ReShade 未启用或框架不完整。");
             else
             {
@@ -1202,7 +1215,7 @@ namespace winrt::GenshinAccountSwitcher::implementation
                 m_reShadeRetryBlocked = true;
                 SetStatus(L"ReShade 等待进程已退出，请重新启用自动注入。");
             }
-            if (!automatic || m_reShadeRetryBlocked || !m_localReShadeInstalled) return;
+            if (!automatic || !m_componentsChecked || m_reShadeRetryBlocked || !m_localReShadeInstalled) return;
             if (m_operationBusy || m_launchPending || m_settlementRunning || m_settlementFailed) return;
             if (m_core.ResolveGameExecutable().empty()) return;
             ArmReShadeAsync();
@@ -1256,10 +1269,10 @@ namespace winrt::GenshinAccountSwitcher::implementation
         InstallComponentAsync(key == L"FPS");
     }
 
-    fire_and_forget MainWindow::InstallComponentAsync(bool fps)
+    fire_and_forget MainWindow::InstallComponentAsync(bool fps, bool update)
     {
         auto lifetime = get_strong();
-        if (!m_initialized || IsInteractionBlocked()) co_return;
+        if (!m_initialized || IsInteractionBlocked() || m_updateChecking) co_return;
         if (fps && m_fpsWorkerProcess && WaitForSingleObject(m_fpsWorkerProcess, 0) == WAIT_TIMEOUT)
         {
             co_await ShowMessageAsync(L"帧率组件正在运行", L"请关闭帧率解锁，完全退出并重新打开管理器，再安装组件。");
@@ -1279,21 +1292,36 @@ namespace winrt::GenshinAccountSwitcher::implementation
             }
         } busy{ this };
         auto name = std::wstring(fps ? L"帧率组件" : L"OpenHoYoShade");
+        std::wstring tag;
+        if (!fps)
+        {
+            if (update)
+            {
+                if (!ShadeUpdateAvailable()) co_return;
+                tag = m_shadeLatest->tag;
+            }
+            else
+            {
+                tag = m_core.LocalReShadeRelease();
+                if (tag.empty() && m_shadeLatest) tag = m_shadeLatest->tag;
+            }
+            name += tag.empty() ? L" 最新可用版本" : L" " + tag;
+        }
         if (!(co_await ConfirmAsync(L"安装组件", L"下载并安装 " + name + L"？", L"安装"))) co_return;
+        if (m_core.IsGameRunning()) { SetStatus(L"请退出原神后安装组件。"); co_return; }
         m_installingComponent = true;
         if (!fps) { StopReShadeWait(); m_reShadeRetryBlocked = false; }
         ComponentProgress().Visibility(Visibility::Visible);
-        ComponentProgressText().Text(L"正在准备组件…");
+        SetComponentProgress(L"正在准备组件…",-1);
         auto queue = DispatcherQueue();
         auto weak = get_weak();
         winrt::apartment_context ui;
         co_await winrt::resume_background();
-        auto result = m_core.InstallComponent(fps, [queue, weak](std::wstring const& status)
+        auto result = m_core.InstallComponent(fps, tag, [queue, weak](std::wstring const& status, double fraction)
         {
-            queue.TryEnqueue([weak, status]()
+            queue.TryEnqueue([weak, status, fraction]()
             {
-                if (auto self = weak.get())
-                    self->ComponentProgressText().Text(H(status));
+                if (auto self = weak.get()) self->SetComponentProgress(status,fraction);
             });
         });
         co_await ui;
@@ -1301,7 +1329,153 @@ namespace winrt::GenshinAccountSwitcher::implementation
         ComponentProgress().Visibility(Visibility::Collapsed);
         SetStatus(result.message);
         if (!result.success) co_await ShowMessageAsync(L"组件安装失败", result.message);
-        else if (fps && m_fpsEnabled) EnsureFpsWorkerRunning();
+        else
+        {
+            if (fps) m_fpsIntegrityIssue.clear(); else m_shadeIntegrityIssue.clear();
+            RefreshLaunchSettingsUi();
+            if (fps && m_fpsEnabled) EnsureFpsWorkerRunning();
+        }
+    }
+
+    void MainWindow::SetComponentProgress(std::wstring const& status,double fraction)
+    {
+        ComponentProgress().Visibility(Visibility::Visible);
+        ComponentProgressText().Text(H(status+(fraction<0?std::wstring{}:L" · "+std::to_wstring(static_cast<int>(fraction*100))+L"%")));
+        ComponentProgressBar().IsIndeterminate(fraction<0);
+        if(fraction>=0)ComponentProgressBar().Value(fraction*100);
+    }
+
+    bool MainWindow::ManagerUpdateAvailable() const
+    {
+        return m_managerLatest && gas::updates::CompareVersions(m_managerLatest->tag,gas::kAppVersion)>0;
+    }
+
+    bool MainWindow::ShadeUpdateAvailable() const
+    {
+        if(!m_shadeLatest||!m_localReShadeInstalled)return false;
+        auto local=m_core.LocalReShadeRelease();
+        return local.empty()||gas::updates::CompareVersions(m_shadeLatest->tag,local)>0;
+    }
+
+    void MainWindow::OnCheckUpdateClick(IInspectable const&, RoutedEventArgs const&)
+    {
+        CheckUpdatesAsync(true);
+    }
+
+    void MainWindow::OnReShadeUpdateClick(IInspectable const&, RoutedEventArgs const&)
+    {
+        InstallComponentAsync(false,true);
+    }
+
+    fire_and_forget MainWindow::CheckUpdatesAsync(bool manual)
+    {
+        auto lifetime=get_strong();
+        if(!m_initialized||m_updateChecking||m_installingComponent||m_appExiting)co_return;
+        m_updateChecking=true;
+        UpdateButtonStates();
+        SetComponentProgress(L"正在检查本地组件…",-1);
+        winrt::apartment_context ui;
+        std::pair<std::wstring,std::wstring> local;
+        bool localOk=false;
+        co_await winrt::resume_background();
+        try{local=m_core.VerifyInstalledComponents();localOk=true;}catch(...){}
+        co_await ui;
+        if(m_appExiting)co_return;
+        if(localOk)
+        {
+            m_fpsIntegrityIssue=local.first;
+            m_shadeIntegrityIssue=local.second;
+        }
+        m_componentsChecked=true;
+        RefreshLaunchSettingsUi();
+        if(m_fpsControlsReady&&m_fpsEnabled)EnsureFpsWorkerRunning();
+        SetComponentProgress(L"正在检查软件及组件更新…",-1);
+        std::optional<gas::updates::Package> app,shade;
+        bool appOk=false,shadeOk=false;
+        co_await winrt::resume_background();
+        try
+        {
+            const bool preview=std::wstring(gas::kAppVersion).find(L"-test.")!=std::wstring::npos;
+            app=gas::updates::FindPackage(gas::updates::Kind::Manager,{},preview);
+            appOk=app.has_value();
+        }catch(...){}
+        try
+        {
+            shade=gas::updates::FindPackage(gas::updates::Kind::Shade);
+            shadeOk=shade.has_value();
+        }catch(...){}
+        co_await ui;
+        if(m_appExiting)co_return;
+        m_updateChecking=false;
+        ComponentProgress().Visibility(Visibility::Collapsed);
+        if(appOk)m_managerLatest=std::move(app);
+        if(shadeOk)m_shadeLatest=std::move(shade);
+        else m_shadeLatest.reset();
+        if(m_shadeLatest)
+        {
+            auto installed=m_core.LocalReShadeRelease();
+            std::wstring info=L"可用版本："+m_shadeLatest->tag;
+            if(!installed.empty()&&gas::updates::CompareVersions(m_shadeLatest->tag,installed)<=0)
+                info+=L" · 已是最新版本";
+            ReShadeLatestText().Text(H(info));
+        }
+        else ReShadeLatestText().Text(L"暂时无法获取可用版本");
+        UpdateButtonStates();
+        const bool newer=ManagerUpdateAvailable();
+        std::wstring info=appOk?(newer?L"管理器发现新版本："+m_managerLatest->tag:L"管理器已是最新版本"):L"管理器版本检测失败";
+        if(shadeOk)info+=L"\nOpenHoYoShade 可用版本："+m_shadeLatest->tag;
+        else info+=L"\nOpenHoYoShade 版本检测失败";
+        if(!m_fpsComponentInstalled)info+=L"\n帧率组件需要下载或修复";
+        if(!m_localReShadeInstalled)info+=L"\nOpenHoYoShade 需要下载或修复";
+        if(newer&&!m_trayHidden&&!IsInteractionBlocked()&&(manual||m_lastOfferedManager!=m_managerLatest->tag))
+        {
+            auto package=*m_managerLatest;
+            m_lastOfferedManager=package.tag;
+            if(co_await ConfirmAsync(L"发现新版本",L"当前版本："+std::wstring(gas::kAppVersion)+L"\n可用版本："+package.tag+L"\n\n更新完成后将重新启动管理器。",L"更新"))
+                UpdateManagerAsync(package);
+        }
+        else if(manual)
+            co_await ShowMessageAsync(L"检查更新",info+(newer?L"\n请退出游戏后再次检查更新以安装。":L""));
+        else if(newer)SetStatus(L"发现管理器新版本："+m_managerLatest->tag);
+    }
+
+    fire_and_forget MainWindow::UpdateManagerAsync(gas::updates::Package package)
+    {
+        auto lifetime=get_strong();
+        if(m_updateChecking||IsInteractionBlocked()||m_appExiting)co_return;
+        m_operationBusy=true;m_installingComponent=true;
+        UpdateButtonStates();
+        StopReShadeWait();
+        SetComponentProgress(L"正在准备更新…",-1);
+        auto queue=DispatcherQueue();
+        auto weak=get_weak();
+        const DWORD fpsPid=m_fpsWorkerProcess?GetProcessId(m_fpsWorkerProcess):0;
+        auto root=m_core.BaseDirectory();
+        bool prepared=false;
+        std::wstring error;
+        winrt::apartment_context ui;
+        co_await winrt::resume_background();
+        try
+        {
+            prepared=gas::updates::PrepareManagerUpdate(package,root,fpsPid,[queue,weak](std::wstring const& status,double fraction){
+                queue.TryEnqueue([weak,status,fraction]{if(auto self=weak.get())self->SetComponentProgress(status,fraction);});
+            });
+        }
+        catch(std::exception const& e){error=winrt::to_hstring(e.what()).c_str();}
+        catch(...){error=L"update-error";}
+        co_await ui;
+        m_installingComponent=false;
+        if(prepared)
+        {
+            SetComponentProgress(L"正在交接安装程序…",1);
+            PostMessageW(WindowHandle(),WM_CLOSE,0,0);
+            co_return;
+        }
+        m_operationBusy=false;
+        ComponentProgress().Visibility(Visibility::Collapsed);
+        m_reShadeRetryBlocked=false;
+        UpdateButtonStates();
+        co_await ShowMessageAsync(L"更新失败",L"更新未完成："+error);
     }
 
     void MainWindow::OnOpenDataDirectoryClick(IInspectable const&, RoutedEventArgs const&)
