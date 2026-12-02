@@ -1,84 +1,71 @@
-# 原神账号管理
+# 游戏启动管理器
 
-面向《原神》国服 Windows 客户端的本地账号管理和游戏启动工具，使用 C++20、WinUI 3 和 C++/WinRT 实现。
+<p align="left">
+  <img src="game-launcher/src/Assets/AppIcon.png" alt="游戏启动管理器" width="96" height="96" />
+</p>
 
-[下载 Windows x64 版本](https://github.com/shmilyfuu/GenshinAccountSwitcher/releases/latest)
+面向 Windows 的通用游戏启动及 ReShade 框架管理工具，采用 C++20、C++/WinRT 和 WinUI 3 开发。
 
-## 界面预览
-
-![原神账号管理界面](docs/screenshot.png)
+[Windows x64 正式版本](https://github.com/shmilyfuu/GenshinAccountSwitcher/releases?q=game-launcher&expanded=true) · [v0.3.2](https://github.com/shmilyfuu/GenshinAccountSwitcher/releases/tag/game-launcher-v0.3.2)
 
 ## 功能
 
-- 保存、识别、切换、更新及删除多个本地账号。
-- 通过 UID 识别当前账号，游戏退出后自动同步登录态。
-- 切换前保存恢复快照，登录凭据使用 Windows DPAPI CurrentUser 加密。
-- 自动识别或手动选择游戏目录，独立启动游戏。
-- 托盘菜单、单实例运行、游戏进程检测、窗口位置记忆。
-- 帧率解锁和 ReShade 可选组件，支持组件检测、下载及修复。
-- ReShade 插件、着色器、纹理、预设和框架目录快捷入口。
+- 手动添加任意游戏配置，自定义名称并自动提取游戏程序图标。
+- 独立保存游戏程序、启动程序、启动参数、ReShade 和自动等待设置。
+- 可展开或收起的游戏配置导航栏，支持重命名、删除及配置切换。
+- 每个游戏拥有独立的 OpenHoYoShade 框架目录，亦可手动选择已有框架。
+- 按版本下载、更新和修复框架，复用经 SHA-256 校验的公共发行包缓存。
+- 检查游戏目录中的 ReShade.ini，按当前框架路径初始化或更新相关设置，并备份已有配置。
+- 支持插件、着色器、纹理、预设和框架目录的快捷访问。
+- 启动时自动检查更新，支持手动检查、GitHub 与 GitCode 下载来源、校验、安装及失败回滚。
 
 ## 使用
 
-1. 下载 Windows x64 ZIP，解压到普通可写目录。
-2. 运行 `GenshinAccountSwitcher.exe`，在当前账号区域添加已登录的账号。
-3. 在账号列表选择目标账号，点击「切换账号」。点击「启动游戏」启动当前账号。
-4. 游戏目录可以在右侧选择；帧率解锁与 ReShade 可按需启用。
-5. 缺少组件时，可使用对应区域的下载或修复按钮。ReShade 资源可通过「管理 ReShade」打开。
+1. 下载 `GameLauncher-Windows-x64.zip`，解压到独立的可写目录。
+2. 运行 `GameLauncher.exe`，确认 Windows 管理员权限请求。
+3. 点击「添加配置」，输入名称并选择游戏本体 EXE。
+4. 如需通过官方启动器启动，在「启动程序与参数」中选择启动器并填写所需参数。
+5. 按需启用 ReShade，下载框架或选择已有的 `inject.exe`。
+6. 点击「启动游戏」。启用自动等待的配置也可通过游戏官方启动方式进入游戏。
 
-游戏运行期间禁止切换或修改登录凭据。退出游戏后自动读取最终登录态。
-
-## 可选组件
-
-| 组件 | 来源 | 说明 |
-| --- | --- | --- |
-| 帧率解锁 | [genshin-fps-unlock](https://github.com/34736384/genshin-fps-unlock) | 基于上游源码构建，适配本管理器的后台运行模式。上游采用 MIT 许可证，后台程序及依赖随版本发布。 |
-| ReShade | [OpenHoYoShade](https://github.com/DuolaD/HoYoShade) | 基于上游 V3.0.0-Beta.9 框架集成，独立管理 ReShade 资源；由管理器从上游发行页获取。 |
-
-组件下载进行 SHA256 校验。ReShade 框架修复保留已有插件、着色器、纹理、预设及截图。帧率组件需要 Windows 管理员权限确认。OpenHoYoShade 与 ReShade 的许可证随上游组件提供。
+各游戏独立保存自动等待状态。同名游戏进程或共用框架可能发生冲突，管理器会限制冲突的等待任务。框架兼容性取决于游戏、图形接口及插件版本。
 
 ## 目录结构
 
 ```text
-GenshinAccountSwitcher.exe
-data/
-├── accounts.json
-├── settings.json
-├── window-position.json
-├── fps-settings.json
-├── accounts/
-├── recovery/
-└── logs/
-fps-worker/
-components/
-OpenHoYoShade/
-├── InjectResource/
-├── LauncherResource/
-├── reshade-shaders/
-│   ├── Addons/
-│   ├── Shaders/
-│   └── Textures/
-├── Presets/
-└── ScreenShot/
+GameLauncher/
+├── GameLauncher.exe
+├── resources.pri
+├── OpenHoYoShade/
+│   └── <游戏EXE名称>/
+├── components/
+└── data/
+    ├── configs/
+    ├── logs/
+    ├── recovery/
+    ├── updates/
+    └── settings.json
 ```
 
-更新软件时保留原有 `data` 和 `OpenHoYoShade` 目录。登录凭据仅可由创建数据的同一 Windows 用户解密。
+`OpenHoYoShade` 保存独立框架及其资源，`components` 保存发行包缓存，`data` 保存配置、日志、备份及更新文件。软件更新保留游戏配置及框架资源。
 
-## 历史版本
+## 更新
 
-- [FPS 解锁集成前的账号管理器](https://github.com/shmilyfuu/GenshinAccountSwitcher/tree/a30d7e9753d54c07a8c4ce9aa872ea15e4e7d608)
-- [第三方程序联动集成前的账号管理器](https://github.com/shmilyfuu/GenshinAccountSwitcher/tree/66328dea9abee7fc46c0bdb3c0eaecf7d089545a)
+软件启动时及每小时自动检查版本，也可以在设置中手动检查更新。发行包采用 SHA-256 校验，安装完成后自动重新启动程序。
+
+游戏启动管理器使用独立的 `game-launcher-v*` 发行标签和 `GameLauncher-Windows-x64.zip` 安装包。请与 [原神账号管理器](https://github.com/shmilyfuu/GenshinAccountSwitcher/tree/main) 分别解压到独立目录。
 
 ## 构建
 
-主程序：`native-winui3/src/`，C++20、Windows App SDK 1.7、C++/WinRT、Windows SDK、Visual Studio 2022。
+- Visual Studio 2022，C++20，C++/WinRT。
+- Windows App SDK 1.7，Windows SDK。
+- 解决方案：`game-launcher/src/GameLauncherNative.sln`。
+- 构建配置：Release | x64。
 
-帧率后台：`fps-worker/`，.NET 10，Windows x64 自包含发布。
+GitHub Actions 负责 Windows x64 构建、发行包及 SHA-256 校验文件生成，并支持 GitHub 与 GitCode 发行。
 
-GitHub Actions 构建主程序和配套帧率组件，并生成 Windows x64 ZIP 及 SHA256 校验文件。
+## 组件与风险
 
-## 隐私与风险
+图形框架来源：[OpenHoYoShade](https://github.com/DuolaD/HoYoShade)。相关组件许可证由上游发行包提供。
 
-账号数据保存在本机，不上传账号凭据，不包含遥测。联网功能用于打开项目来源及下载组件。
-
-本项目为非官方工具，与米哈游 / HoYoverse 无隶属或授权关系。第三方游戏修改组件可能受到游戏服务条款及反作弊机制限制，并可能带来账号处罚风险。请自行判断是否启用。
+本项目为非官方工具。第三方图形组件的使用可能受到游戏服务条款及反作弊机制限制，兼容性和账号风险取决于具体游戏。
