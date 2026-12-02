@@ -87,6 +87,17 @@
   </ItemDefinitionGroup>
 
   <ItemGroup><Manifest Include="app.manifest" /></ItemGroup>
+  <ItemGroup><ResourceCompile Include="AppIcon.rc" /></ItemGroup>
+  <ItemGroup>
+    <None Include="Assets\AppIcon.png" />
+    <None Include="Assets\GenerateAppIcon.ps1" />
+    <ClInclude Include="resource.h" />
+  </ItemGroup>
+  <Target Name="GenerateAppIcon" BeforeTargets="PrepareForBuild"
+          Inputs="$(ProjectDir)Assets\AppIcon.png;$(ProjectDir)Assets\GenerateAppIcon.ps1"
+          Outputs="$(ProjectDir)Assets\AppIcon.ico">
+    <Exec Command="powershell.exe -NoProfile -ExecutionPolicy Bypass -File &quot;$(ProjectDir)Assets\GenerateAppIcon.ps1&quot;" />
+  </Target>
   <ItemGroup>
     <ClInclude Include="pch.h" />
     <ClInclude Include="UpdateSupport.h" />

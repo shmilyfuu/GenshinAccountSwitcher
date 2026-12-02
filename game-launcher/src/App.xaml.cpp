@@ -4,6 +4,8 @@
 #include "UpdateSupport.h"
 #include <microsoft.ui.xaml.window.h>
 #include <dwmapi.h>
+#include <microsoft.ui.interop.h>
+#include "resource.h"
 #pragma comment(lib,"Dwmapi.lib")
 namespace winrt::GameLauncher::implementation
 {
@@ -26,6 +28,14 @@ namespace winrt::GameLauncher::implementation
         BOOL dark=TRUE;DwmSetWindowAttribute(hwnd,DWMWA_USE_IMMERSIVE_DARK_MODE,&dark,sizeof(dark));
         const auto dpi=GetDpiForWindow(hwnd);
         m_window.AppWindow().Resize({MulDiv(720,dpi,96),MulDiv(740,dpi,96)});
+        auto instanceHandle=GetModuleHandleW(nullptr);
+        auto smallIcon=reinterpret_cast<HICON>(LoadImageW(instanceHandle,MAKEINTRESOURCEW(IDI_APP_ICON),IMAGE_ICON,
+            GetSystemMetricsForDpi(SM_CXSMICON,dpi),GetSystemMetricsForDpi(SM_CYSMICON,dpi),LR_DEFAULTCOLOR|LR_SHARED));
+        auto bigIcon=reinterpret_cast<HICON>(LoadImageW(instanceHandle,MAKEINTRESOURCEW(IDI_APP_ICON),IMAGE_ICON,
+            GetSystemMetricsForDpi(SM_CXICON,dpi),GetSystemMetricsForDpi(SM_CYICON,dpi),LR_DEFAULTCOLOR|LR_SHARED));
+        if(bigIcon)try{m_window.AppWindow().SetIcon(Microsoft::UI::GetIconIdFromIcon(bigIcon));}catch(...){}
+        if(smallIcon)SendMessageW(hwnd,WM_SETICON,ICON_SMALL,reinterpret_cast<LPARAM>(smallIcon));
+        if(bigIcon)SendMessageW(hwnd,WM_SETICON,ICON_BIG,reinterpret_cast<LPARAM>(bigIcon));
         m_window.Activate();
     }
     void App::OnRedirectedActivation(IInspectable const&,Microsoft::Windows::AppLifecycle::AppActivationArguments const&)
