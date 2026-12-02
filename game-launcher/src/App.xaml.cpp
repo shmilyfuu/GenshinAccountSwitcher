@@ -4,7 +4,7 @@
 #include "UpdateSupport.h"
 #include <microsoft.ui.xaml.window.h>
 #include <dwmapi.h>
-#include <microsoft.ui.interop.h>
+#include <winrt/Microsoft.UI.Interop.h>
 #include "resource.h"
 #pragma comment(lib,"Dwmapi.lib")
 namespace winrt::GameLauncher::implementation
