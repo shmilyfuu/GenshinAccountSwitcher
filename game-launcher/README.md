@@ -2,9 +2,11 @@
 
 Windows x64 · WinUI 3 · Windows App SDK 1.7
 
-添加配置并选择游戏程序；如需官方启动器，在启动程序与参数中选择相应可执行文件并填写参数。配置名称、游戏路径、启动参数、ReShade 和自动等待分别保存。配置切换不会停止其他配置的等待状态。
+以管理员身份运行。添加配置并选择游戏程序；如需官方启动器，在启动程序与参数中选择相应可执行文件并填写参数。各游戏配置分别保存名称、路径、启动参数、ReShade 和自动等待状态。
 
-每个配置可使用独立的本地 OpenHoYoShade 框架，也可选择外部注入器。第三方图形组件应符合对应游戏的使用规则。启用自动等待后，等待框架就绪再启动游戏。
+每个配置拥有独立的 OpenHoYoShade 框架目录，名称根据游戏程序文件名分配。同名程序的配置使用数字后缀。亦可手动选择已有框架。安装、更新、修复和资源管理针对当前框架路径。第三方图形组件应符合对应游戏的使用规则。
+
+安装时查询发行版本，优先复用通过 SHA-256 校验的本地发行包。框架设置完成及启动前检查游戏目录中的 ReShade.ini；修改已有配置前保存备份。
 
 ## 目录
 
@@ -14,10 +16,14 @@ resources.pri
 data/
   configs/
   logs/
+  recovery/
   updates/
   settings.json
+components/
+  OpenHoYoShade-<version>.zip
+  OpenHoYoShade-<version>.zip.sha256
 OpenHoYoShade/
-  {配置 ID}/
+  <game-executable-stem>/
 ```
 
 软件启动时和每小时检查更新，可在设置中手动检查并选择 GitHub 或 GitCode。发行包使用 SHA-256 校验，安装失败自动回滚。

@@ -394,7 +394,7 @@ namespace gas::updates
                 auto rel=e.path().lexically_relative(dir);
                 if(rel.empty()||rel.is_absolute())throw std::runtime_error("update-path");
                 auto first=Lower(rel.begin()->wstring());
-                if(first==L"data"||first==L"openhoyoshade"||first.starts_with(L".app-update-")||
+                if(first==L"data"||first==L"openhoyoshade"||first==L"components"||first.starts_with(L".app-update-")||
                    first.starts_with(L".component-"))throw std::runtime_error("update-protected-path");
                 files.push_back(rel);
             }
@@ -473,6 +473,14 @@ namespace gas::updates
             if(control)control->Check();
             throw std::runtime_error(winrt::to_string(winrt::hstring(platform))+": "+Failure());
         }
+    }
+
+    std::wstring PackageDigest(Package const& package, DownloadControl* control)
+    {
+        if(control)control->Check();
+        auto digest=package.digest.empty()?Checksum(package.checksumUrl,control):package.digest;
+        if(!HashValid(digest))throw std::runtime_error("checksum-format");
+        return digest;
     }
 
     std::wstring Sha256(fs::path const& file)

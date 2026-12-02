@@ -2,9 +2,9 @@
 <Window x:Class="GameLauncher.MainWindow"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
-    <Grid x:Name="Root" Loaded="OnLoaded">
+    <Grid x:Name="Root" RequestedTheme="Dark" Background="{ThemeResource ApplicationPageBackgroundThemeBrush}" Loaded="OnLoaded">
         <Grid.RowDefinitions><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-        <NavigationView x:Name="Navigation" PaneDisplayMode="Left" OpenPaneLength="200" CompactPaneLength="48"
+        <NavigationView x:Name="Navigation" PaneDisplayMode="Left" OpenPaneLength="168" CompactPaneLength="48"
             IsBackButtonVisible="Collapsed" IsSettingsVisible="True" IsPaneToggleButtonVisible="True"
             IsTitleBarAutoPaddingEnabled="False">
             <NavigationView.FooterMenuItems>
@@ -18,7 +18,7 @@
                         <Button Content="添加配置" Style="{StaticResource AccentButtonStyle}" HorizontalAlignment="Center" Click="OnAddClick"/>
                     </StackPanel>
                 </Grid>
-                <Grid x:Name="ProfilePage" Padding="24,16,24,16" RowSpacing="16" Visibility="Collapsed">
+                <Grid x:Name="ProfilePage" MaxWidth="600" HorizontalAlignment="Stretch" Padding="16,12,16,12" RowSpacing="16" Visibility="Collapsed">
                     <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
                     <Grid ColumnSpacing="12">
                         <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
@@ -64,7 +64,7 @@
                                         <TextBlock Text="启用 ReShade" Style="{StaticResource BodyStrongTextBlockStyle}"/>
                                         <TextBlock x:Name="ShadeVersion" Style="{StaticResource CaptionTextBlockStyle}" TextWrapping="Wrap"/>
                                     </StackPanel>
-                                    <ToggleSwitch x:Name="ShadeEnabled" Grid.Column="1" AutomationProperties.Name="启用 ReShade" Toggled="OnShadeToggled" VerticalAlignment="Center"/>
+                                    <ToggleSwitch x:Name="ShadeEnabled" Grid.Column="1" OnContent="{x:Null}" OffContent="{x:Null}" Width="44" MinWidth="0" Padding="0" HorizontalAlignment="Right" HorizontalContentAlignment="Right" AutomationProperties.Name="启用 ReShade" Toggled="OnShadeToggled" VerticalAlignment="Center"/>
                                 </Grid>
                             </Border>
                             <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="{ThemeResource ControlCornerRadius}" Padding="12">
@@ -74,7 +74,7 @@
                                         <TextBlock Text="自动等待游戏启动" Style="{StaticResource BodyStrongTextBlockStyle}"/>
                                         <TextBlock Text="游戏退出后自动恢复等待" Style="{StaticResource CaptionTextBlockStyle}" TextWrapping="Wrap"/>
                                     </StackPanel>
-                                    <ToggleSwitch x:Name="AutoWait" Grid.Column="1" AutomationProperties.Name="自动等待游戏启动" Toggled="OnWaitToggled" VerticalAlignment="Center"/>
+                                    <ToggleSwitch x:Name="AutoWait" Grid.Column="1" OnContent="{x:Null}" OffContent="{x:Null}" Width="44" MinWidth="0" Padding="0" HorizontalAlignment="Right" HorizontalContentAlignment="Right" AutomationProperties.Name="自动等待游戏启动" Toggled="OnWaitToggled" VerticalAlignment="Center"/>
                                 </Grid>
                             </Border>
                             <Expander x:Name="FrameworkExpander" Header="注入器与框架配置" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch">
@@ -86,11 +86,12 @@
                                         <Button x:Name="InjectorBrowse" Grid.Column="1" Content="浏览…" Click="OnInjectorBrowse"/>
                                     </Grid>
                                     <TextBlock x:Name="LocalVersion" Style="{StaticResource CaptionTextBlockStyle}" TextWrapping="Wrap"/>
-                                    <StackPanel Orientation="Horizontal" Spacing="8">
-                                        <Button x:Name="UseLocal" Content="使用本地框架" Click="OnUseLocal"/>
-                                        <Button x:Name="InstallShade" Content="下载 / 更新 / 修复" Click="OnInstallShade"/>
-                                        <HyperlinkButton Content="查看来源" NavigateUri="https://github.com/DuolaD/HoYoShade"/>
-                                    </StackPanel>
+                                    <Grid ColumnSpacing="8">
+                                        <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                        <HyperlinkButton Content="查看来源" NavigateUri="https://github.com/DuolaD/HoYoShade" Padding="0" VerticalAlignment="Center"/>
+                                        <Button x:Name="UseLocal" Grid.Column="1" Content="独立框架" Click="OnUseLocal"/>
+                                        <Button x:Name="InstallShade" Grid.Column="2" Content="下载 / 更新 / 修复" Click="OnInstallShade"/>
+                                    </Grid>
                                 </StackPanel>
                             </Expander>
                             <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="{ThemeResource ControlCornerRadius}" Padding="12">
@@ -119,7 +120,7 @@
                         <Button x:Name="StartButton" Content="启动游戏" Style="{StaticResource AccentButtonStyle}" HorizontalAlignment="Stretch" Height="36" Click="OnStartClick"/>
                     </StackPanel>
                 </Grid>
-                <Grid x:Name="SettingsPage" Padding="24,16,24,16" Visibility="Collapsed">
+                <Grid x:Name="SettingsPage" MaxWidth="600" HorizontalAlignment="Stretch" Padding="16,12,16,12" Visibility="Collapsed">
                     <ScrollViewer>
                         <StackPanel Spacing="12">
                             <TextBlock Text="设置" Style="{StaticResource TitleTextBlockStyle}"/>

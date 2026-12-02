@@ -3,6 +3,8 @@
 #include "MainWindow.xaml.h"
 #include "UpdateSupport.h"
 #include <microsoft.ui.xaml.window.h>
+#include <dwmapi.h>
+#pragma comment(lib,"Dwmapi.lib")
 namespace winrt::GameLauncher::implementation
 {
     App::App(){InitializeComponent();}
@@ -21,8 +23,9 @@ namespace winrt::GameLauncher::implementation
         m_window=winrt::make<MainWindow>();
         m_window.Title(L"游戏启动管理器");
         HWND hwnd{};m_window.as<::IWindowNative>()->get_WindowHandle(&hwnd);
+        BOOL dark=TRUE;DwmSetWindowAttribute(hwnd,DWMWA_USE_IMMERSIVE_DARK_MODE,&dark,sizeof(dark));
         const auto dpi=GetDpiForWindow(hwnd);
-        m_window.AppWindow().Resize({MulDiv(880,dpi,96),MulDiv(760,dpi,96)});
+        m_window.AppWindow().Resize({MulDiv(720,dpi,96),MulDiv(740,dpi,96)});
         m_window.Activate();
     }
     void App::OnRedirectedActivation(IInspectable const&,Microsoft::Windows::AppLifecycle::AppActivationArguments const&)

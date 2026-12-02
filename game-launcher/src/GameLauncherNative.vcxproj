@@ -104,6 +104,7 @@
     <ClCompile Include="pch.cpp"><PrecompiledHeader>Create</PrecompiledHeader></ClCompile>
     <ClCompile Include="UpdateSupport.cpp" />
     <ClCompile Include="LauncherCore.cpp" />
+    <ClCompile Include="ReShadeConfig.cpp" />
     <ClCompile Include="Session.cpp" />
     <ClCompile Include="component.cpp" />
     <ClCompile Include="App.xaml.cpp"><DependentUpon>App.xaml</DependentUpon></ClCompile>

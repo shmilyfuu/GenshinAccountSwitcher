@@ -7,11 +7,15 @@
 #include <algorithm>
 #include <cwctype>
 #include <objbase.h>
+#include <map>
+#include <set>
+#include <sstream>
+#include "component.h"
 using namespace winrt::Windows::Data::Json;
 namespace gas {
 fs::path Root(){std::wstring b(32768,L'\0');auto n=GetModuleFileNameW(nullptr,b.data(),(DWORD)b.size());if(!n||n>=b.size())throw std::runtime_error("module-path");b.resize(n);return fs::path(b).parent_path();}
 fs::path Data(fs::path const& r){return r/L"data";}
-fs::path Framework(fs::path const& r,Profile const& p){return r/L"OpenHoYoShade"/p.id;}
+fs::path Framework(fs::path const& r,Profile const& p){return r/L"OpenHoYoShade"/(p.frameworkName.empty()?p.id:p.frameworkName);}
 fs::path Injector(fs::path const& r,Profile const& p){return p.injector.empty()?Framework(r,p)/L"inject.exe":fs::path(p.injector);}
 std::wstring NewId(){GUID g{};winrt::check_hresult(CoCreateGuid(&g));wchar_t b[40]{};StringFromGUID2(g,b,40);return b;}
 bool SameName(std::wstring const& a,std::wstring const& b){return _wcsicmp(a.c_str(),b.c_str())==0;}
@@ -44,7 +48,8 @@ std::vector<Profile> LoadProfiles(fs::path const& r,std::wstring& warnings){
  for(auto const& e:fs::directory_iterator(dir)){
   if(!e.is_regular_file()||!SameName(e.path().extension().wstring(),L".json"))continue;
   try{updates::RejectReparsePath(e.path());auto j=Read(e.path());Profile p;
-   p.id=S(j,L"id");p.name=S(j,L"name");p.game=S(j,L"game");p.launch=S(j,L"launch");p.args=S(j,L"arguments");p.injector=S(j,L"injector");
+   p.id=S(j,L"id");p.name=S(j,L"name");p.game=S(j,L"game");p.launch=S(j,L"launch");p.args=S(j,L"arguments");p.injector=S(j,L"injector");p.frameworkName=S(j,L"frameworkName");
+   if(!p.frameworkName.empty()&&!ValidName(p.frameworkName))throw std::runtime_error("invalid-framework-name");
    p.shade=j.GetNamedBoolean(L"reshade",false);p.autoWait=j.GetNamedBoolean(L"autoWait",false);p.file=e.path();
    GUID guid{};if(p.id.size()!=38||FAILED(CLSIDFromString(p.id.c_str(),&guid))||!ValidName(p.name)||!SameName(e.path().stem().wstring(),p.name))throw std::runtime_error("invalid-profile");
    if(std::any_of(result.begin(),result.end(),[&](auto const& x){return SameName(x.id,p.id);}))throw std::runtime_error("duplicate-id");
@@ -53,13 +58,38 @@ std::vector<Profile> LoadProfiles(fs::path const& r,std::wstring& warnings){
  }
  std::sort(result.begin(),result.end(),[](auto const& a,auto const& b){return _wcsicmp(a.name.c_str(),b.name.c_str())<0;});return result;
 }
+std::wstring FrameworkStem(Profile const& p){
+ auto name=fs::path(p.game).stem().wstring();
+ for(auto& c:name)if(!(c>=L'a'&&c<=L'z')&&!(c>=L'A'&&c<=L'Z')&&!(c>=L'0'&&c<=L'9')&&c!=L'_'&&c!=L'-'&&c!=L'.')c=L'_';
+ if(!ValidName(name))name=L"Game";return name;
+}
 void SaveProfile(fs::path const& r,Profile& p){
  if(!ValidName(p.name)||p.id.empty())throw std::runtime_error("invalid-name");
  auto dst=Data(r)/L"configs"/(p.name+L".json");bool same=!p.file.empty()&&SameName(p.file.wstring(),dst.wstring());
  if(!same&&fs::exists(dst))throw std::runtime_error("duplicate-name");
- JsonObject j;Set(j,L"id",p.id);Set(j,L"name",p.name);Set(j,L"game",p.game);Set(j,L"launch",p.launch);Set(j,L"arguments",p.args);Set(j,L"injector",p.injector);
+ fs::path oldDir,newDir;bool moved=false;
+ if(p.frameworkName.empty()){
+
+  std::wstring warnings;auto profiles=LoadProfiles(r,warnings);
+  auto stem=FrameworkStem(p);auto parent=r/L"OpenHoYoShade";updates::RejectReparsePath(parent);
+  oldDir=parent/p.id;
+  if(fs::exists(oldDir)&&TargetRunning(p.game))throw std::runtime_error("game-running-framework-migration");
+  for(unsigned i=1;;++i){
+   auto name=stem+(i==1?L"":L"_"+std::to_wstring(i));auto candidate=parent/name;
+   bool used=fs::exists(candidate)||std::any_of(profiles.begin(),profiles.end(),[&](auto const& other){return other.id!=p.id&&!other.frameworkName.empty()&&SameName(other.frameworkName,name);});
+   if(!used){p.frameworkName=name;newDir=candidate;break;}
+  }
+  if(fs::exists(oldDir)){
+   updates::RejectReparsePath(oldDir);updates::RejectReparsePath(newDir);
+   fs::rename(oldDir,newDir);moved=true;
+   if(!p.injector.empty()&&SameName(fs::path(p.injector).lexically_normal().wstring(),(oldDir/L"inject.exe").lexically_normal().wstring()))p.injector.clear();
+  }
+ }
+ try{
+ JsonObject j;Set(j,L"id",p.id);Set(j,L"name",p.name);Set(j,L"game",p.game);Set(j,L"launch",p.launch);Set(j,L"arguments",p.args);Set(j,L"injector",p.injector);Set(j,L"frameworkName",p.frameworkName);
  j.SetNamedValue(L"reshade",JsonValue::CreateBooleanValue(p.shade));j.SetNamedValue(L"autoWait",JsonValue::CreateBooleanValue(p.autoWait));Write(dst,j);
  if(!p.file.empty()&&!same){std::error_code ec;fs::remove(p.file,ec);if(ec){fs::remove(dst);throw std::runtime_error("rename-config");}}p.file=dst;
+ }catch(...){if(moved){std::error_code ec;fs::rename(newDir,oldDir,ec);}throw;}
 }
 Preferences LoadPreferences(fs::path const& r){try{auto j=Read(Data(r)/L"settings.json");return {S(j,L"selected"),j.GetNamedBoolean(L"paneOpen",true),j.GetNamedBoolean(L"preferGitCode",false)};}catch(...){return {};}}
 void SavePreferences(fs::path const& r,Preferences const& p){JsonObject j;Set(j,L"selected",p.selected);j.SetNamedValue(L"paneOpen",JsonValue::CreateBooleanValue(p.paneOpen));j.SetNamedValue(L"preferGitCode",JsonValue::CreateBooleanValue(p.preferGitCode));Write(Data(r)/L"settings.json",j);}

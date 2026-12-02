@@ -45,13 +45,13 @@ IconElement ExeIcon(fs::path const& path){
 }
 }
 namespace winrt::GameLauncher::implementation {
-MainWindow::MainWindow(){InitializeComponent();SystemBackdrop(Media::MicaBackdrop());}
+MainWindow::MainWindow(){InitializeComponent();}
 HWND MainWindow::Hwnd(){HWND h{};Microsoft::UI::Xaml::Window window=*this;window.as<::IWindowNative>()->get_WindowHandle(&h);return h;}
 void MainWindow::OnLoaded(IInspectable const&,RoutedEventArgs const&){
     if(initialized)return;initialized=true;syncing=true;
     try{
         root=gas::Root();gas::updates::CleanupFinishedUpdates(root);prefs=gas::LoadPreferences(root);
-        std::wstring warnings;for(auto& p:gas::LoadProfiles(root,warnings))AddSession(std::move(p));
+        std::wstring warnings;for(auto& p:gas::LoadProfiles(root,warnings)){if(p.frameworkName.empty()&&!gas::TargetRunning(p.game))try{auto migrated=p;gas::SaveProfile(root,migrated);p=std::move(migrated);if(p.shade&&shade::missing(gas::Injector(root,p).parent_path()).empty())try{gas::Log(root,p,gas::PrepareIni(root,p));}catch(...){gas::Log(root,p,L"ReShade.ini 检查失败："+Error());}}catch(...){warnings+=p.name+L" 框架目录迁移失败；";}AddSession(std::move(p));}
         Navigation().IsPaneOpen(prefs.paneOpen);DownloadSource().SelectedIndex(prefs.preferGitCode?1:0);AppVersion().Text(gas::kAppVersion);
         Navigation().ItemInvoked([this](auto const&,NavigationViewItemInvokedEventArgs const& e){
             if(syncing||closing||dialogOpen||installing)return;
@@ -122,10 +122,10 @@ void MainWindow::RefreshFields(){
     if(!current)return;bool before=syncing;syncing=true;auto const& p=current->profile;
     ProfileTitle().Text(H(p.name));GamePath().Text(H(p.game));LaunchPath().Text(H(p.launch));Arguments().Text(H(p.args));
     InjectorPath().Text(H(gas::Injector(root,p).wstring()));ShadeEnabled().IsOn(p.shade);AutoWait().IsOn(p.autoWait);
-    auto dir=gas::Injector(root,p).parent_path();auto ver=shade::version(dir);auto local=gas::Framework(root,p);
+    auto dir=gas::Injector(root,p).parent_path();auto ver=shade::version(dir);
     ShadeVersion().Text(H(shade::missing(dir).empty()?(p.injector.empty()?L"本地框架 · ReShade ":L"外部框架 · ReShade ")+ver:L"框架未安装或文件缺失"));
-    auto rel=shade::release(local);
-    LocalVersion().Text(H(shade::missing(local).empty()?L"本地 OpenHoYoShade "+rel:L"本地 OpenHoYoShade 未安装"));
+    auto rel=shade::release(dir);auto missing=shade::missing(dir);
+    LocalVersion().Text(H(missing.empty()?(rel.empty()?L"当前框架 · ReShade "+ver:L"当前 OpenHoYoShade "+rel):L"当前框架缺少："+missing));
     syncing=before;
 }
 void MainWindow::RefreshState(){
@@ -134,6 +134,7 @@ void MainWindow::RefreshState(){
     if(!current)return;auto& s=*current;
     bool editable=!s.busy()&&!installing&&!dialogOpen;
     for(auto const& c:{GameBrowse(),LaunchBrowse(),LaunchClear(),InjectorBrowse(),UseLocal(),InstallShade(),ProfileMenu()})c.IsEnabled(editable);
+    InstallShade().IsEnabled(editable&&!checking);
     Arguments().IsEnabled(editable);ShadeEnabled().IsEnabled(editable);AutoWait().IsEnabled(s.profile.shade&&!installing&&!dialogOpen);
     StartButton().IsEnabled(!installing&&!dialogOpen&&s.stage!=gas::Stage::Running);
     StartButton().Content(box_value(s.stage==gas::Stage::Running?L"游戏运行中":s.stage==gas::Stage::Ready||s.stage==gas::Stage::Game?L"取消等待":L"启动游戏"));
@@ -141,12 +142,12 @@ void MainWindow::RefreshState(){
 }
 bool MainWindow::Save(gas::Profile p){
     if(!current)return false;
-    try{gas::SaveProfile(root,p);current->profile=std::move(p);current->changeAuto();RefreshFields();RefreshState();return true;}
+    try{bool changed=p.game!=current->profile.game||p.injector!=current->profile.injector||(p.shade&&!current->profile.shade);gas::SaveProfile(root,p);current->profile=std::move(p);current->changeAuto();if(changed&&!current->busy()&&shade::missing(gas::Injector(root,current->profile).parent_path()).empty())try{current->status=gas::PrepareIni(root,current->profile);}catch(...){current->status=L"ReShade.ini 检查失败："+Error();gas::Log(root,current->profile,current->status);}RefreshFields();RefreshState();return true;}
     catch(...){current->status=L"保存配置失败："+Error();RefreshFields();RefreshState();return false;}
 }
 void MainWindow::SaveArguments(){if(!syncing&&current&&!current->busy()&&!installing&&W(Arguments().Text())!=current->profile.args){auto p=current->profile;p.args=W(Arguments().Text());Save(std::move(p));}}
 void MainWindow::OnArgumentsLostFocus(IInspectable const&,RoutedEventArgs const&){SaveArguments();}
-void MainWindow::OnGameBrowse(IInspectable const&,RoutedEventArgs const&){if(!current||current->busy())return;auto path=Browse();if(path.empty())return;auto p=current->profile;p.game=path;if(Save(std::move(p)))RebuildNav();}
+void MainWindow::OnGameBrowse(IInspectable const&,RoutedEventArgs const&){if(!current||current->busy())return;auto path=Browse();if(path.empty())return;auto p=current->profile;if(!gas::SameName(fs::path(p.game).stem().wstring(),fs::path(path).stem().wstring()))p.frameworkName.clear();p.game=path;if(Save(std::move(p)))RebuildNav();}
 void MainWindow::OnLaunchBrowse(IInspectable const&,RoutedEventArgs const&){if(!current||current->busy())return;auto path=Browse();if(path.empty())return;auto p=current->profile;p.launch=path;Save(std::move(p));}
 void MainWindow::OnLaunchClear(IInspectable const&,RoutedEventArgs const&){if(current&&!current->busy()){auto p=current->profile;p.launch.clear();Save(std::move(p));}}
 void MainWindow::OnInjectorBrowse(IInspectable const&,RoutedEventArgs const&){if(!current||current->busy())return;auto path=Browse();if(path.empty())return;if(!gas::SameName(fs::path(path).filename().wstring(),L"inject.exe")){current->status=L"请选择 OpenHoYoShade 的 inject.exe";RefreshState();return;}auto p=current->profile;p.injector=path;Save(std::move(p));}
@@ -252,17 +253,20 @@ fire_and_forget MainWindow::InstallAsync(){
     auto target=current;if(gas::TargetRunning(target->profile.game))co_return;
     for(auto const& other:sessions){
         if(other.get()==target)continue;
-        if(gas::SameName(gas::Injector(root,other->profile).parent_path().lexically_normal().wstring(),gas::Framework(root,target->profile).lexically_normal().wstring())&&(other->busy()||gas::TargetRunning(other->profile.game))){
+        if(gas::SameName(gas::Injector(root,other->profile).parent_path().lexically_normal().wstring(),gas::Injector(root,target->profile).parent_path().lexically_normal().wstring())&&(other->busy()||gas::TargetRunning(other->profile.game))){
             co_await Dialog(L"框架正在使用",L"请结束使用该框架的游戏或等待任务后重试。");co_return;
         }
     }
-    SaveArguments();installing=true;target->stop();
-    auto c=std::make_shared<gas::updates::DownloadControl>();control=c;auto report=Reporter(c);auto r=root;auto dir=gas::Framework(root,target->profile);auto mirror=prefs.preferGitCode;
+    SaveArguments();
+    if(!target->profile.injector.empty()&&!(co_await Dialog(L"维护当前框架",L"安装目标："+gas::Injector(root,target->profile).parent_path().wstring(),L"继续")))co_return;
+    if(closing||target->busy()||gas::TargetRunning(target->profile.game))co_return;
+    installing=true;target->stop();
+    auto c=std::make_shared<gas::updates::DownloadControl>();control=c;auto report=Reporter(c);auto r=root;auto dir=gas::Injector(root,target->profile).parent_path();auto mirror=prefs.preferGitCode;
     SetProgress(L"正在获取 OpenHoYoShade…",-1);RefreshState();
     shade::Result result{false,L"下载失败"};apartment_context ui;co_await resume_background();
     try{auto p=gas::updates::FindPackage(gas::updates::Kind::Shade,{},false,report,mirror,c.get());if(p)result=shade::install(r,dir,*p,report,c.get());}catch(...){result.detail=Error();}
     co_await ui;installing=false;FinishProgress();
-    if(result.ok){auto p=target->profile;p.injector.clear();Save(std::move(p));}
+    if(result.ok){try{target->status=gas::PrepareIni(root,target->profile);result.detail+=L"\n"+target->status;}catch(...){target->status=L"ReShade.ini 检查失败："+Error();result.detail+=L"\n"+target->status;gas::Log(root,target->profile,target->status);}}
     target->changeAuto();RefreshFields();RefreshState();if(!c->Cancelled()&&!closing)co_await Dialog(result.ok?L"安装完成":L"安装失败",result.detail);
 }
 }

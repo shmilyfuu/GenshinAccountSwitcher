@@ -1,5 +1,6 @@
 #include "pch.h"
 #include "Session.h"
+#include "component.h"
 #include <fstream>
 #include <algorithm>
 namespace gas {
@@ -20,7 +21,8 @@ bool Session::freshLog() {
            b.find("Initialized.")!=std::string::npos;
 }
 void Session::stopInjector(bool terminate) {
-    if(child){if(terminate && WaitForSingleObject(child,0)==WAIT_TIMEOUT) TerminateProcess(child,ERROR_CANCELLED);
+    if(child){readOutput();if(terminate && WaitForSingleObject(child,0)==WAIT_TIMEOUT){TerminateProcess(child,ERROR_CANCELLED);WaitForSingleObject(child,1000);readOutput();}
+        DWORD code{};if(GetExitCodeProcess(child,&code))Log(root,profile,L"注入器退出状态："+std::to_wstring(code));
         CloseHandle(child); child=nullptr;}
     if(pipeRead){CloseHandle(pipeRead);pipeRead=nullptr;}
 }
@@ -65,6 +67,7 @@ void Session::readOutput() {
     for(int i=0;i<16 && PeekNamedPipe(pipeRead,nullptr,0,nullptr,&avail,nullptr) && avail;i++){
         if(!ReadFile(pipeRead,b,std::min<DWORD>(avail,sizeof(b)),&got,nullptr)||!got)break;
         output.append(b,got);
+        try{auto dir=Data(root)/L"logs";fs::create_directories(dir);std::ofstream raw(dir/(profile.id+L".injector.log"),std::ios::binary|std::ios::app);raw.write(b,got);}catch(...){}
     }
     if(output.size()>65536)output.erase(0,output.size()-65536);
 }
@@ -108,14 +111,16 @@ void Session::beginGame() {
     show(L"等待游戏启动（如出现官方启动器，请点击开始游戏）");
 }
 bool Session::arm(bool launchAfterReady) {
+    if(profile.frameworkName.empty()&&!gameRunning()){try{auto migrated=profile;SaveProfile(root,migrated);profile=std::move(migrated);}catch(...){pauseAuto(L"框架目录迁移失败，请检查日志。");return false;}}
     auto gp=fs::path(profile.game),ip=Injector(root,profile);
     if(conflict&&conflict(*this)){show(L"目标进程或框架正在由其他配置使用");return false;}
  if(!ValidExe(gp)){pauseAuto(L"请选择有效的游戏程序。");return false;}
-    if(!validInjector(ip)){pauseAuto(L"请选择可用的 OpenHoYoShade 注入器。");return false;}
+    if(!validInjector(ip)||!shade::missing(ip.parent_path()).empty()){pauseAuto(L"OpenHoYoShade 框架不完整，请下载或修复。");return false;}
     // Upstream Beta.9 checks for existing processes on startup and terminates them.
     // Do not invoke it for a running game. A separately launched game can still race startup.
     if(gameRunning()){observeGame(false);return false;}
     
+    try{Log(root,profile,L"当前框架："+ip.wstring());Log(root,profile,PrepareIni(root,profile));}catch(std::exception const& e){pauseAuto(L"ReShade.ini 检查失败："+std::wstring(winrt::to_hstring(e.what()).c_str()));return false;}catch(...){pauseAuto(L"ReShade.ini 检查失败");return false;}
     gameLog=gp.parent_path()/L"ReShade.log";oldLog=modified(gameLog);
     confirmed=false;withShade=true;launchOnReady=launchAfterReady;
     

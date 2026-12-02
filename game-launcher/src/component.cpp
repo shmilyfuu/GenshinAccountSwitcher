@@ -16,7 +16,8 @@
 namespace fs=std::filesystem;
 namespace shade {
 std::wstring release(fs::path const& p){std::ifstream f(p/L".launcher-release",std::ios::binary);std::string s;std::getline(f,s);return winrt::to_hstring(s).c_str();}
-static const std::array<fs::path,4> needed={L"inject.exe",L"ReShade64.dll",L"LauncherResource\\INIBuild.exe",L"LauncherResource\\AddonWhitelist.txt"};
+static const std::array<fs::path,5> needed={L"inject.exe",L"ReShade64.dll",L"LauncherResource\\INIBuild.exe",L"LauncherResource\\AddonWhitelist.txt",L"InjectResource\\Fonts\\MiSans-Bold.ttf"};
+static const std::array<fs::path,6> directories={L"InjectResource",L"LauncherResource",L"reshade-shaders\\Addons",L"reshade-shaders\\Shaders",L"reshade-shaders\\Textures",L"Presets"};
 
 std::wstring missing(fs::path const& folder){
     std::wstring s;
@@ -27,6 +28,7 @@ std::wstring missing(fs::path const& folder){
             s+=f.wstring();
         }
     }
+    for(auto const& f:directories){std::error_code ec;if(!fs::is_directory(folder/f,ec)){if(!s.empty())s+=L"、";s+=f.wstring();}}
     return s;
 }
 std::wstring version(fs::path const& folder){
@@ -75,7 +77,21 @@ Result install(fs::path const& root,fs::path const& target,gas::updates::Package
         fs::create_directories(stage);
         auto archive=stage/L"package.zip";
         auto unpacked=stage/L"unpacked",backup=stage/L"backup";
-        gas::updates::DownloadVerified(package,archive,progress,{},control);
+        auto cache=root/L"components";gas::updates::RejectReparsePath(cache);fs::create_directories(cache);
+        auto cached=cache/package.name;auto checksum=cached;checksum+=L".sha256";
+        gas::updates::RejectReparsePath(cached);gas::updates::RejectReparsePath(checksum);
+        progress(L"正在校验发行包缓存…",-1);auto digest=gas::updates::PackageDigest(package,control);
+        bool reuse=false;
+        if(fs::is_regular_file(cached))try{reuse=gas::updates::Sha256(cached)==digest;}catch(...){}
+        if(reuse){progress(L"使用已校验的本地发行包",1);fs::copy_file(cached,archive);}
+        else{
+            gas::updates::DownloadVerified(package,archive,progress,digest,control);
+            auto temp=cache/(package.name+L"."+id+L".tmp");gas::updates::RejectReparsePath(temp);
+            fs::copy_file(archive,temp);
+            if(!MoveFileExW(temp.c_str(),cached.c_str(),MOVEFILE_REPLACE_EXISTING|MOVEFILE_WRITE_THROUGH)){std::error_code ec;fs::remove(temp,ec);fail("cache-write");}
+        }
+        if(gas::updates::Sha256(archive)!=digest)fail("cache-checksum");
+        {std::ofstream sidecar(checksum,std::ios::binary|std::ios::trunc);sidecar<<winrt::to_string(winrt::hstring(digest+L"  "+package.name))<<"\n";sidecar.close();if(!sidecar)fail("cache-sidecar");}
         if(control)control->Seal();
         gas::updates::Extract(archive,unpacked,progress);
         if(!missing(unpacked).empty()||!fs::is_regular_file(unpacked/L"LICENSE")||
