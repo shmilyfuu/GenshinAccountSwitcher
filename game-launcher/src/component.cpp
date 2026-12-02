@@ -81,7 +81,7 @@ Result install(fs::path const& root,fs::path const& target,gas::updates::Package
         if(!missing(unpacked).empty()||!fs::is_regular_file(unpacked/L"LICENSE")||
            !fs::is_regular_file(unpacked/L"ReShade_LICENSE"))fail("package-layout");
         progress(L"正在安装框架…",-1);
-        if(reparse(target))fail("target-reparse");
+        gas::updates::RejectReparsePath(target);
         fs::create_directories(target);
         for(auto const& entry:fs::recursive_directory_iterator(unpacked)){
             auto rel=entry.path().lexically_relative(unpacked);
@@ -102,7 +102,11 @@ Result install(fs::path const& root,fs::path const& target,gas::updates::Package
             fs::rename(entry.path(),dst);
         }
         if(!missing(target).empty())fail("install-incomplete");
-        {std::ofstream meta(target/L".launcher-release",std::ios::binary|std::ios::trunc);meta<<winrt::to_string(winrt::hstring(package.tag));}
+        auto metaPath=target/L".launcher-release",metaNew=stage/L"release-info";
+        gas::updates::RejectReparsePath(metaPath);
+        {std::ofstream meta(metaNew,std::ios::binary|std::ios::trunc);meta<<winrt::to_string(winrt::hstring(package.tag));meta.close();if(!meta)fail("release-metadata");}
+        if(fs::exists(metaPath)){auto saved=backup/L".launcher-release";if(fs::exists(saved))fail("release-metadata");fs::create_directories(saved.parent_path());fs::rename(metaPath,saved);replaced.emplace_back(metaPath,saved);}else added.push_back(metaPath);
+        fs::rename(metaNew,metaPath);
         std::error_code ec;fs::remove_all(stage,ec);
         return {true,L"OpenHoYoShade 安装完成"};
     }catch(std::exception const& e){

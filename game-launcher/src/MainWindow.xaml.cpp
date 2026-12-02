@@ -23,7 +23,7 @@ namespace fs=std::filesystem;
 namespace {
 std::wstring W(hstring const& s){return s.c_str();}
 hstring H(std::wstring const& s){return hstring(s);}
-Visibility Visible(bool v){return v?Visibility::Visible:Visibility::Collapsed;}
+Visibility ToVisibility(bool v){return v?Visibility::Visible:Visibility::Collapsed;}
 std::wstring Error(){
     try{throw;}catch(hresult_error const& e){return W(e.message());}catch(std::exception const& e){return W(to_hstring(e.what()));}catch(...){return L"未知错误";}
 }
@@ -109,7 +109,7 @@ void MainWindow::RebuildNav(){
 }
 void MainWindow::Select(gas::Session* s){
     current=s;syncing=true;
-    EmptyPage().Visibility(Visible(!s));ProfilePage().Visibility(Visible(s!=nullptr));SettingsPage().Visibility(Visibility::Collapsed);
+    EmptyPage().Visibility(ToVisibility(!s));ProfilePage().Visibility(ToVisibility(s!=nullptr));SettingsPage().Visibility(Visibility::Collapsed);
     if(s){
         prefs.selected=s->profile.id;
         for(auto const& v:Navigation().MenuItems())if(auto item=v.try_as<NavigationViewItem>();item&&unbox_value_or<hstring>(item.Tag(),hstring{})==H(s->profile.id)){Navigation().SelectedItem(item);break;}
@@ -243,13 +243,19 @@ fire_and_forget MainWindow::UpdateAsync(gas::updates::Package package){
     bool prepared=false;std::wstring error;apartment_context ui;co_await resume_background();
     try{prepared=gas::updates::PrepareManagerUpdate(package,r,0,report,c.get());}catch(...){error=Error();}
     co_await ui;installing=false;
-    if(prepared){handoff=true;SetProgress(L"正在交接安装程序…",1);Close();co_return;}
+    if(prepared){handoff=true;SetProgress(L"正在交接安装程序…",1);PostMessageW(Hwnd(),WM_CLOSE,0,0);co_return;}
     for(auto& s:sessions)s->changeAuto();FinishProgress();if(!c->Cancelled()&&!closing)co_await Dialog(L"更新失败",error);
 }
 void MainWindow::OnInstallShade(IInspectable const&,RoutedEventArgs const&){InstallAsync();}
 fire_and_forget MainWindow::InstallAsync(){
     auto self=get_strong();if(!current||current->busy()||installing||checking||dialogOpen||closing)co_return;
     auto target=current;if(gas::TargetRunning(target->profile.game))co_return;
+    for(auto const& other:sessions){
+        if(other.get()==target)continue;
+        if(gas::SameName(gas::Injector(root,other->profile).parent_path().lexically_normal().wstring(),gas::Framework(root,target->profile).lexically_normal().wstring())&&(other->busy()||gas::TargetRunning(other->profile.game))){
+            co_await Dialog(L"框架正在使用",L"请结束使用该框架的游戏或等待任务后重试。");co_return;
+        }
+    }
     SaveArguments();installing=true;target->stop();
     auto c=std::make_shared<gas::updates::DownloadControl>();control=c;auto report=Reporter(c);auto r=root;auto dir=gas::Framework(root,target->profile);auto mirror=prefs.preferGitCode;
     SetProgress(L"正在获取 OpenHoYoShade…",-1);RefreshState();
