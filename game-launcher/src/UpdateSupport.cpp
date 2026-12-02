@@ -695,7 +695,7 @@ namespace gas::updates
         {
             bar.Value(100);status.Text(L"安装完成，正在重新启动…");
             try{Launch(root/L"GameLauncher.exe",{});}
-            catch(...){status.Text(L"安装完成，请手动启动游戏启动管理器器。");close.IsEnabled(true);co_return;}
+            catch(...){status.Text(L"安装完成，请手动启动游戏启动管理器。");close.IsEnabled(true);co_return;}
             close.IsEnabled(true);
             winrt::Microsoft::UI::Xaml::Application::Current().Exit();
         }
@@ -715,7 +715,7 @@ namespace gas::updates
         auto panel=winrt::Microsoft::UI::Xaml::Markup::XamlReader::Load(LR"XAML(
 <Border xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        
+        RequestedTheme="Dark"
         Background="{ThemeResource ApplicationPageBackgroundThemeBrush}"
         Padding="24">
     <Grid RowSpacing="16">
@@ -724,7 +724,7 @@ namespace gas::updates
             <RowDefinition Height="*"/>
             <RowDefinition Height="Auto"/>
         </Grid.RowDefinitions>
-        <TextBlock Text="正在安装更新" Style="{StaticResource TitleTextBlockStyle}" FontSize="24"/>
+        <TextBlock Text="正在安装更新" Style="{StaticResource SubtitleTextBlockStyle}"/>
         <StackPanel Grid.Row="1" Spacing="12" VerticalAlignment="Top">
             <TextBlock x:Name="UpdateStatus" Text="正在等待程序退出…"
                        Style="{StaticResource BodyTextBlockStyle}" TextWrapping="Wrap"/>
@@ -740,6 +740,11 @@ namespace gas::updates
         auto close=panel.FindName(L"UpdateClose").as<Button>();
         close.Click([](auto const&,auto const&){Application::Current().Exit();});
         window.Content(panel);
+        if(auto presenter=window.AppWindow().Presenter().try_as<winrt::Microsoft::UI::Windowing::OverlappedPresenter>()){
+            presenter.IsResizable(false);
+            presenter.IsMaximizable(false);
+            presenter.IsMinimizable(false);
+        }
         window.AppWindow().Closing([close](auto const&, auto const& args){ if(!close.IsEnabled()) args.Cancel(true); });
         HWND hwnd{};window.as<::IWindowNative>()->get_WindowHandle(&hwnd);
         if(hwnd)
@@ -753,8 +758,15 @@ namespace gas::updates
             RECT rect{0,0,MulDiv(460,dpi,96),MulDiv(220,dpi,96)};
             AdjustWindowRectExForDpi(&rect,static_cast<DWORD>(style),FALSE,
                                     static_cast<DWORD>(GetWindowLongPtrW(hwnd,GWL_EXSTYLE)),dpi);
-            SetWindowPos(hwnd,nullptr,0,0,rect.right-rect.left,rect.bottom-rect.top,
-                         SWP_NOMOVE|SWP_NOZORDER|SWP_FRAMECHANGED);
+            const int width=rect.right-rect.left,height=rect.bottom-rect.top;
+            MONITORINFO info{};info.cbSize=sizeof(info);
+            if(GetMonitorInfoW(MonitorFromWindow(hwnd,MONITOR_DEFAULTTONEAREST),&info)){
+                const auto work=info.rcWork;
+                SetWindowPos(hwnd,nullptr,work.left+(work.right-work.left-width)/2,work.top+(work.bottom-work.top-height)/2,
+                             width,height,SWP_NOZORDER|SWP_FRAMECHANGED);
+            }else{
+                SetWindowPos(hwnd,nullptr,0,0,width,height,SWP_NOMOVE|SWP_NOZORDER|SWP_FRAMECHANGED);
+            }
         }
         window.Activate();
         ApplyAsync(window,status,bar,close);

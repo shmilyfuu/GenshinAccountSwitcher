@@ -1,7 +1,7 @@
 name: Build Game Launcher
 on:
   push:
-    branches: [feature/azur-promilia-launcher]
+    branches: [feature/game-launcher]
     paths:
       - 'game-launcher/**'
       - '.github/workflows/build-game-launcher.yml'
@@ -57,7 +57,7 @@ jobs:
           path: release/*
           if-no-files-found: error
       - name: Publish release
-        if: startsWith(github.ref, 'refs/tags/game-launcher-v') || (github.ref == 'refs/heads/feature/azur-promilia-launcher' && github.event.head_commit.message == format('Release Game Launcher {0}', steps.version.outputs.version))
+        if: startsWith(github.ref, 'refs/tags/game-launcher-v') || (github.ref == 'refs/heads/feature/game-launcher' && github.event.head_commit.message == format('Release Game Launcher {0}', steps.version.outputs.version))
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
@@ -67,7 +67,7 @@ jobs:
           if ($env:GITHUB_REF.StartsWith('refs/tags/')) {
             if ($env:GITHUB_REF_NAME -ne $tag) { throw 'Release tag and app version differ' }
           } else {
-            $remote = git ls-remote origin "refs/heads/feature/azur-promilia-launcher"
+            $remote = git ls-remote origin "refs/heads/feature/game-launcher"
             if ($LASTEXITCODE -ne 0 -or !$remote -or ($remote -split '\s+')[0] -ne $env:GITHUB_SHA) { throw 'Release commit is not the current branch head' }
           }
           $flags = @('--latest=false', '--target', $env:GITHUB_SHA)
@@ -76,7 +76,7 @@ jobs:
           gh release create $tag release/GameLauncher-Windows-x64.zip release/GameLauncher-Windows-x64.zip.sha256 --title "游戏启动管理器 $version" --notes "Windows x64" @flags
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
   mirror:
-    if: startsWith(github.ref, 'refs/tags/game-launcher-v') || (github.ref == 'refs/heads/feature/azur-promilia-launcher' && github.event.head_commit.message == format('Release Game Launcher {0}', needs.build.outputs.version))
+    if: startsWith(github.ref, 'refs/tags/game-launcher-v') || (github.ref == 'refs/heads/feature/game-launcher' && github.event.head_commit.message == format('Release Game Launcher {0}', needs.build.outputs.version))
     needs: build
     runs-on: ubuntu-latest
     concurrency:

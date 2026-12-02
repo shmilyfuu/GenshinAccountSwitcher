@@ -40,6 +40,7 @@ private:
     std::wstring Browse();
     void Open(std::filesystem::path const&);
     void StorePrefs();
+    void RememberWindow();
     void AddSession(gas::Profile);
     bool Conflict(gas::Session const&)const;
     void RebuildNav();

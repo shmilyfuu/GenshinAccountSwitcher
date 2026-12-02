@@ -6,6 +6,7 @@
 #include <iterator>
 #include <algorithm>
 #include <cwctype>
+#include <cmath>
 #include <objbase.h>
 #include <map>
 #include <set>
@@ -91,8 +92,34 @@ void SaveProfile(fs::path const& r,Profile& p){
  if(!p.file.empty()&&!same){std::error_code ec;fs::remove(p.file,ec);if(ec){fs::remove(dst);throw std::runtime_error("rename-config");}}p.file=dst;
  }catch(...){if(moved){std::error_code ec;fs::rename(newDir,oldDir,ec);}throw;}
 }
-Preferences LoadPreferences(fs::path const& r){try{auto j=Read(Data(r)/L"settings.json");return {S(j,L"selected"),j.GetNamedBoolean(L"paneOpen",true),j.GetNamedBoolean(L"preferGitCode",false)};}catch(...){return {};}}
-void SavePreferences(fs::path const& r,Preferences const& p){JsonObject j;Set(j,L"selected",p.selected);j.SetNamedValue(L"paneOpen",JsonValue::CreateBooleanValue(p.paneOpen));j.SetNamedValue(L"preferGitCode",JsonValue::CreateBooleanValue(p.preferGitCode));Write(Data(r)/L"settings.json",j);}
+Preferences LoadPreferences(fs::path const& r){
+ try{
+  auto j=Read(Data(r)/L"settings.json");
+  Preferences p{S(j,L"selected"),j.GetNamedBoolean(L"paneOpen",true),j.GetNamedBoolean(L"preferGitCode",false)};
+  try{
+   auto w=j.GetNamedObject(L"window",JsonObject());
+   auto number=[&](wchar_t const* k){
+    auto n=w.GetNamedNumber(k,0);
+    return std::isfinite(n)&&n>=-1000000&&n<=1000000&&std::trunc(n)==n?static_cast<int>(n):0;
+   };
+   p.window={number(L"x"),number(L"y"),number(L"width"),number(L"height"),w.GetNamedBoolean(L"maximized",false)};
+  }catch(...){}
+  return p;
+ }catch(...){return {};}
+}
+void SavePreferences(fs::path const& r,Preferences const& p){
+ JsonObject j;Set(j,L"selected",p.selected);
+ j.SetNamedValue(L"paneOpen",JsonValue::CreateBooleanValue(p.paneOpen));
+ j.SetNamedValue(L"preferGitCode",JsonValue::CreateBooleanValue(p.preferGitCode));
+ JsonObject w;
+ w.SetNamedValue(L"x",JsonValue::CreateNumberValue(p.window.x));
+ w.SetNamedValue(L"y",JsonValue::CreateNumberValue(p.window.y));
+ w.SetNamedValue(L"width",JsonValue::CreateNumberValue(p.window.width));
+ w.SetNamedValue(L"height",JsonValue::CreateNumberValue(p.window.height));
+ w.SetNamedValue(L"maximized",JsonValue::CreateBooleanValue(p.window.maximized));
+ j.SetNamedValue(L"window",w);
+ Write(Data(r)/L"settings.json",j);
+}
 bool ConfiguredGameRunning(fs::path const& r){try{std::wstring errors;for(auto const& p:LoadProfiles(r,errors))if(TargetRunning(p.game))return true;return !errors.empty();}catch(...){return true;}}
 void Log(fs::path const& r,Profile const& p,std::wstring const& message){try{auto dir=Data(r)/L"logs";fs::create_directories(dir);std::ofstream f(dir/(p.id+L".log"),std::ios::binary|std::ios::app);SYSTEMTIME t{};GetLocalTime(&t);wchar_t stamp[64]{};swprintf_s(stamp,L"%04u-%02u-%02u %02u:%02u:%02u ",t.wYear,t.wMonth,t.wDay,t.wHour,t.wMinute,t.wSecond);f<<winrt::to_string(winrt::hstring(std::wstring(stamp)+message+L"\r\n"));}catch(...){}}
 }

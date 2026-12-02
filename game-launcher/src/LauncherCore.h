@@ -4,9 +4,10 @@
 #include <vector>
 namespace gas {
 namespace fs=std::filesystem;
-inline constexpr wchar_t kAppVersion[]=L"v0.3.2";
+inline constexpr wchar_t kAppVersion[]=L"v0.3.3";
 struct Profile {std::wstring id,name,game,launch,args,injector,frameworkName;bool shade{},autoWait{};fs::path file;};
-struct Preferences {std::wstring selected;bool paneOpen{true},preferGitCode{};};
+struct WindowBounds {int x{},y{},width{},height{};bool maximized{};};
+struct Preferences {std::wstring selected;bool paneOpen{true},preferGitCode{};WindowBounds window;};
 fs::path Root();
 fs::path Data(fs::path const&);
 fs::path Framework(fs::path const&,Profile const&);

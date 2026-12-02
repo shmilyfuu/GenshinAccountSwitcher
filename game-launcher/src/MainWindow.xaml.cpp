@@ -73,7 +73,11 @@ void MainWindow::OnLoaded(IInspectable const&,RoutedEventArgs const&){
         timer.Tick([this](auto const&,auto const&){Tick();});timer.Start();
         updateTimer=queue.CreateTimer();updateTimer.Interval(std::chrono::hours(1));updateTimer.IsRepeating(true);
         updateTimer.Tick([this](auto const&,auto const&){CheckAsync(false);});updateTimer.Start();
-        AppWindow().Closing([this](auto const&,auto const& e){if(installing&&!handoff){e.Cancel(true);return;}closing=true;if(control&&control->CanCancel())control->Cancel();if(timer)timer.Stop();if(updateTimer)updateTimer.Stop();for(auto& s:sessions)s->stop();});
+        RememberWindow();
+        AppWindow().Changed([this](auto const&,auto const& args){
+            if(!closing&&(args.DidPositionChange()||args.DidSizeChange()||args.DidPresenterChange()))RememberWindow();
+        });
+        AppWindow().Closing([this](auto const&,auto const& e){if(installing&&!handoff){e.Cancel(true);return;}RememberWindow();StorePrefs();closing=true;if(control&&control->CanCancel())control->Cancel();if(timer)timer.Stop();if(updateTimer)updateTimer.Stop();for(auto& s:sessions)s->stop();});
         if(!warnings.empty())SetProgress(warnings,-1);
         CheckAsync(false);
     }catch(...){syncing=false;SetProgress(L"加载配置失败："+Error(),-1);}
@@ -84,6 +88,21 @@ std::wstring MainWindow::Browse(){
     return GetOpenFileNameW(&o)?std::wstring(b):std::wstring{};
 }
 void MainWindow::Open(fs::path const& p){if(p.empty())return;auto r=reinterpret_cast<INT_PTR>(ShellExecuteW(Hwnd(),L"open",p.c_str(),nullptr,nullptr,SW_SHOWNORMAL));if(r<=32)StatusText().Text(L"无法打开指定路径");}
+void MainWindow::RememberWindow(){
+    auto hwnd=Hwnd();if(!hwnd)return;
+    if(IsIconic(hwnd)){
+        WINDOWPLACEMENT placement{};placement.length=sizeof(placement);
+        if(GetWindowPlacement(hwnd,&placement))prefs.window.maximized=(placement.flags&WPF_RESTORETOMAXIMIZED)!=0;
+        return;
+    }
+    prefs.window.maximized=IsZoomed(hwnd)!=FALSE;
+    if(prefs.window.maximized)return;
+    RECT rect{};
+    if(GetWindowRect(hwnd,&rect)&&rect.right>rect.left&&rect.bottom>rect.top){
+        prefs.window.x=rect.left;prefs.window.y=rect.top;
+        prefs.window.width=rect.right-rect.left;prefs.window.height=rect.bottom-rect.top;
+    }
+}
 void MainWindow::StorePrefs(){try{gas::SavePreferences(root,prefs);}catch(...){SetProgress(L"保存软件设置失败："+Error(),-1);}}
 void MainWindow::AddSession(gas::Profile p){
     auto s=std::make_unique<gas::Session>(root,std::move(p));
