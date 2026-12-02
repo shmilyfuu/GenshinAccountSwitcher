@@ -1,0 +1,36 @@
+#include "pch.h"
+#include "App.xaml.h"
+#include "MainWindow.xaml.h"
+#include "UpdateSupport.h"
+#include <microsoft.ui.xaml.window.h>
+namespace winrt::GameLauncher::implementation
+{
+    App::App(){InitializeComponent();}
+    winrt::fire_and_forget App::OnLaunched(Microsoft::UI::Xaml::LaunchActivatedEventArgs const&)
+    {
+        if(gas::updates::IsApplyInvocation()){gas::updates::RunApplyWindow(m_window);co_return;}
+        using Microsoft::Windows::AppLifecycle::AppInstance;
+        auto instance=AppInstance::FindOrRegisterForKey(L"shmilyfuu.GameLauncher");
+        if(!instance.IsCurrent()){
+            AllowSetForegroundWindow(instance.ProcessId());
+            co_await instance.RedirectActivationToAsync(AppInstance::GetCurrent().GetActivatedEventArgs());
+            ::ExitProcess(0);
+        }
+        m_dispatcher=Microsoft::UI::Dispatching::DispatcherQueue::GetForCurrentThread();
+        m_redirectedToken=instance.Activated({this,&App::OnRedirectedActivation});
+        m_window=winrt::make<MainWindow>();
+        m_window.Title(L"游戏启动管理器");
+        HWND hwnd{};m_window.as<::IWindowNative>()->get_WindowHandle(&hwnd);
+        const auto dpi=GetDpiForWindow(hwnd);
+        m_window.AppWindow().Resize({MulDiv(880,dpi,96),MulDiv(760,dpi,96)});
+        m_window.Activate();
+    }
+    void App::OnRedirectedActivation(IInspectable const&,Microsoft::Windows::AppLifecycle::AppActivationArguments const&)
+    {
+        if(m_dispatcher)m_dispatcher.TryEnqueue([this]{
+            if(!m_window)return;
+            HWND hwnd{};m_window.as<::IWindowNative>()->get_WindowHandle(&hwnd);
+            ShowWindow(hwnd,SW_RESTORE);SetForegroundWindow(hwnd);m_window.Activate();
+        });
+    }
+}

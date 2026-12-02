@@ -1,0 +1,68 @@
+#include "pch.h"
+#include "LauncherCore.h"
+#include "UpdateSupport.h"
+#include <tlhelp32.h>
+#include <fstream>
+#include <iterator>
+#include <algorithm>
+#include <cwctype>
+#include <objbase.h>
+using namespace winrt::Windows::Data::Json;
+namespace gas {
+fs::path Root(){std::wstring b(32768,L'\0');auto n=GetModuleFileNameW(nullptr,b.data(),(DWORD)b.size());if(!n||n>=b.size())throw std::runtime_error("module-path");b.resize(n);return fs::path(b).parent_path();}
+fs::path Data(fs::path const& r){return r/L"data";}
+fs::path Framework(fs::path const& r,Profile const& p){return r/L"OpenHoYoShade"/p.id;}
+fs::path Injector(fs::path const& r,Profile const& p){return p.injector.empty()?Framework(r,p)/L"inject.exe":fs::path(p.injector);}
+std::wstring NewId(){GUID g{};winrt::check_hresult(CoCreateGuid(&g));wchar_t b[40]{};StringFromGUID2(g,b,40);return b;}
+bool SameName(std::wstring const& a,std::wstring const& b){return _wcsicmp(a.c_str(),b.c_str())==0;}
+bool ValidExe(fs::path const& p){std::error_code ec;return p.is_absolute()&&SameName(p.extension().wstring(),L".exe")&&fs::is_regular_file(p,ec);}
+bool ValidName(std::wstring const& s){
+ if(s.empty()||s.size()>100||s.front()==L' '||s.back()==L' '||s.back()==L'.'||s.find_first_of(L"<>:\"/\\|?*")!=std::wstring::npos)return false;
+ for(auto c:s)if(c<32)return false;
+ auto stem=s.substr(0,s.find(L'.'));for(auto& c:stem)c=(wchar_t)towupper(c);
+ if(stem==L"CON"||stem==L"PRN"||stem==L"AUX"||stem==L"NUL")return false;
+ if(stem.size()==4&&(stem.starts_with(L"COM")||stem.starts_with(L"LPT"))&&stem[3]>=L'1'&&stem[3]<=L'9')return false;
+ return true;
+}
+bool TargetRunning(std::wstring const& path){
+ if(path.empty())return false;auto name=fs::path(path).filename().wstring();
+ auto h=CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS,0);if(h==INVALID_HANDLE_VALUE)return true;
+ winrt::handle snap{h};PROCESSENTRY32W e{};e.dwSize=sizeof(e);if(!Process32FirstW(h,&e))return true;
+ do{if(SameName(name,e.szExeFile))return true;}while(Process32NextW(h,&e));
+ return GetLastError()!=ERROR_NO_MORE_FILES;
+}
+JsonObject Read(fs::path const& p){std::ifstream f(p,std::ios::binary);if(!f)throw std::runtime_error("read-config");std::string s((std::istreambuf_iterator<char>(f)),std::istreambuf_iterator<char>());return JsonObject::Parse(winrt::to_hstring(s));}
+void Write(fs::path const& p,JsonObject const& j){
+ updates::RejectReparsePath(p);fs::create_directories(p.parent_path());auto tmp=p;tmp+=L".tmp";updates::RejectReparsePath(tmp);
+ auto bytes=winrt::to_string(j.Stringify());std::ofstream f(tmp,std::ios::binary|std::ios::trunc);f.write(bytes.data(),bytes.size());f.close();
+ if(!f||!MoveFileExW(tmp.c_str(),p.c_str(),MOVEFILE_REPLACE_EXISTING|MOVEFILE_WRITE_THROUGH))throw std::runtime_error("save-config");
+}
+std::wstring S(JsonObject const& j,wchar_t const* k){return j.GetNamedString(k,L"").c_str();}
+void Set(JsonObject const& j,wchar_t const* k,std::wstring const& v){j.SetNamedValue(k,JsonValue::CreateStringValue(winrt::hstring(v)));}
+std::vector<Profile> LoadProfiles(fs::path const& r,std::wstring& warnings){
+ auto dir=Data(r)/L"configs";updates::RejectReparsePath(dir);fs::create_directories(dir);std::vector<Profile> result;
+ for(auto const& e:fs::directory_iterator(dir)){
+  if(!e.is_regular_file()||!SameName(e.path().extension().wstring(),L".json"))continue;
+  try{updates::RejectReparsePath(e.path());auto j=Read(e.path());Profile p;
+   p.id=S(j,L"id");p.name=S(j,L"name");p.game=S(j,L"game");p.launch=S(j,L"launch");p.args=S(j,L"arguments");p.injector=S(j,L"injector");
+   p.shade=j.GetNamedBoolean(L"reshade",false);p.autoWait=j.GetNamedBoolean(L"autoWait",false);p.file=e.path();
+   GUID guid{};if(p.id.size()!=38||FAILED(CLSIDFromString(p.id.c_str(),&guid))||!ValidName(p.name)||!SameName(e.path().stem().wstring(),p.name))throw std::runtime_error("invalid-profile");
+   if(std::any_of(result.begin(),result.end(),[&](auto const& x){return SameName(x.id,p.id);}))throw std::runtime_error("duplicate-id");
+   result.push_back(std::move(p));
+  }catch(...){warnings+=e.path().filename().wstring()+L" 读取失败；";}
+ }
+ std::sort(result.begin(),result.end(),[](auto const& a,auto const& b){return _wcsicmp(a.name.c_str(),b.name.c_str())<0;});return result;
+}
+void SaveProfile(fs::path const& r,Profile& p){
+ if(!ValidName(p.name)||p.id.empty())throw std::runtime_error("invalid-name");
+ auto dst=Data(r)/L"configs"/(p.name+L".json");bool same=!p.file.empty()&&SameName(p.file.wstring(),dst.wstring());
+ if(!same&&fs::exists(dst))throw std::runtime_error("duplicate-name");
+ JsonObject j;Set(j,L"id",p.id);Set(j,L"name",p.name);Set(j,L"game",p.game);Set(j,L"launch",p.launch);Set(j,L"arguments",p.args);Set(j,L"injector",p.injector);
+ j.SetNamedValue(L"reshade",JsonValue::CreateBooleanValue(p.shade));j.SetNamedValue(L"autoWait",JsonValue::CreateBooleanValue(p.autoWait));Write(dst,j);
+ if(!p.file.empty()&&!same){std::error_code ec;fs::remove(p.file,ec);if(ec){fs::remove(dst);throw std::runtime_error("rename-config");}}p.file=dst;
+}
+Preferences LoadPreferences(fs::path const& r){try{auto j=Read(Data(r)/L"settings.json");return {S(j,L"selected"),j.GetNamedBoolean(L"paneOpen",true),j.GetNamedBoolean(L"preferGitCode",false)};}catch(...){return {};}}
+void SavePreferences(fs::path const& r,Preferences const& p){JsonObject j;Set(j,L"selected",p.selected);j.SetNamedValue(L"paneOpen",JsonValue::CreateBooleanValue(p.paneOpen));j.SetNamedValue(L"preferGitCode",JsonValue::CreateBooleanValue(p.preferGitCode));Write(Data(r)/L"settings.json",j);}
+bool ConfiguredGameRunning(fs::path const& r){try{std::wstring errors;for(auto const& p:LoadProfiles(r,errors))if(TargetRunning(p.game))return true;return !errors.empty();}catch(...){return true;}}
+void Log(fs::path const& r,Profile const& p,std::wstring const& message){try{auto dir=Data(r)/L"logs";fs::create_directories(dir);std::ofstream f(dir/(p.id+L".log"),std::ios::binary|std::ios::app);SYSTEMTIME t{};GetLocalTime(&t);wchar_t stamp[64]{};swprintf_s(stamp,L"%04u-%02u-%02u %02u:%02u:%02u ",t.wYear,t.wMonth,t.wDay,t.wHour,t.wMinute,t.wSecond);f<<winrt::to_string(winrt::hstring(std::wstring(stamp)+message+L"\r\n"));}catch(...){}}
+}
