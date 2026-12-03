@@ -34,7 +34,8 @@ private:
     Microsoft::UI::Dispatching::DispatcherQueueTimer timer{nullptr},updateTimer{nullptr};
     std::shared_ptr<gas::updates::DownloadControl> control;
     std::optional<gas::updates::Package> latestShade;
-    std::wstring offered;
+    std::wstring offered,dragProfile,dropProfile;
+    bool dropAfter{};
     bool initialized{},syncing{},dialogOpen{},checking{},installing{},closing{},handoff{};
     HWND Hwnd();
     std::wstring Browse();
@@ -44,6 +45,8 @@ private:
     void AddSession(gas::Profile);
     bool Conflict(gas::Session const&)const;
     void RebuildNav();
+    void RestoreProfileOrder();
+    void MoveProfile(std::wstring const&,std::wstring const&,bool);
     void Select(gas::Session*);
     void ShowSettings();
     void RefreshFields();

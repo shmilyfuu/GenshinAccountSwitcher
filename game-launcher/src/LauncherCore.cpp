@@ -104,6 +104,13 @@ Preferences LoadPreferences(fs::path const& r){
    };
    p.window={number(L"x"),number(L"y"),number(L"width"),number(L"height"),w.GetNamedBoolean(L"maximized",false)};
   }catch(...){}
+  try{
+   for(auto const& value:j.GetNamedArray(L"profileOrder",JsonArray())){
+    if(value.ValueType()!=JsonValueType::String)continue;
+    auto id=std::wstring(value.GetString().c_str());
+    if(!id.empty()&&std::find(p.profileOrder.begin(),p.profileOrder.end(),id)==p.profileOrder.end())p.profileOrder.push_back(std::move(id));
+   }
+  }catch(...){}
   return p;
  }catch(...){return {};}
 }
@@ -118,6 +125,9 @@ void SavePreferences(fs::path const& r,Preferences const& p){
  w.SetNamedValue(L"height",JsonValue::CreateNumberValue(p.window.height));
  w.SetNamedValue(L"maximized",JsonValue::CreateBooleanValue(p.window.maximized));
  j.SetNamedValue(L"window",w);
+ JsonArray order;
+ for(auto const& id:p.profileOrder)order.Append(JsonValue::CreateStringValue(winrt::hstring(id)));
+ j.SetNamedValue(L"profileOrder",order);
  Write(Data(r)/L"settings.json",j);
 }
 bool ConfiguredGameRunning(fs::path const& r){try{std::wstring errors;for(auto const& p:LoadProfiles(r,errors))if(TargetRunning(p.game))return true;return !errors.empty();}catch(...){return true;}}

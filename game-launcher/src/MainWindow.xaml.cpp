@@ -10,6 +10,7 @@
 #include <wincodec.h>
 #include <robuffer.h>
 #include <winrt/Microsoft.UI.Xaml.Media.Imaging.h>
+#include <winrt/Windows.ApplicationModel.DataTransfer.h>
 #include <algorithm>
 #include <objbase.h>
 #pragma comment(lib,"Comdlg32.lib")
@@ -21,6 +22,8 @@ using namespace Microsoft::UI::Xaml;
 using namespace Microsoft::UI::Xaml::Controls;
 namespace fs=std::filesystem;
 namespace {
+constexpr wchar_t kProfileDragFormat[]=L"GameLauncher.ProfileOrder";
+using winrt::Windows::ApplicationModel::DataTransfer::DataPackageOperation;
 std::wstring W(hstring const& s){return s.c_str();}
 hstring H(std::wstring const& s){return hstring(s);}
 Visibility ToVisibility(bool v){return v?Visibility::Visible:Visibility::Collapsed;}
@@ -65,7 +68,7 @@ void MainWindow::OnLoaded(IInspectable const&,RoutedEventArgs const&){
         });
         Navigation().PaneOpened([this](auto const&,auto const&){if(!syncing){prefs.paneOpen=true;StorePrefs();}});
         Navigation().PaneClosed([this](auto const&,auto const&){if(!syncing){prefs.paneOpen=false;StorePrefs();}});
-        RebuildNav();gas::Session* initial=nullptr;
+        RestoreProfileOrder();RebuildNav();gas::Session* initial=nullptr;
         for(auto& s:sessions)if(s->profile.id==prefs.selected)initial=s.get();
         if(!initial&&!sessions.empty())initial=sessions.front().get();Select(initial);
         syncing=false;
@@ -118,13 +121,77 @@ bool MainWindow::Conflict(gas::Session const& s)const{
     }
     return false;
 }
+void MainWindow::RestoreProfileOrder(){
+    auto rank=[this](std::wstring const& id){
+        return std::find(prefs.profileOrder.begin(),prefs.profileOrder.end(),id)-prefs.profileOrder.begin();
+    };
+    std::stable_sort(sessions.begin(),sessions.end(),[&](auto const& a,auto const& b){
+        return rank(a->profile.id)<rank(b->profile.id);
+    });
+}
+void MainWindow::MoveProfile(std::wstring const& source,std::wstring const& target,bool after){
+    if(closing||installing||dialogOpen||source.empty()||source==target)return;
+    auto find=[&](std::wstring const& id){
+        return std::find_if(sessions.begin(),sessions.end(),[&](auto const& s){return s->profile.id==id;});
+    };
+    auto from=find(source),to=find(target);
+    if(from==sessions.end()||to==sessions.end())return;
+    auto destination=to+(after?1:0);
+    if(destination==from||destination==from+1)return;
+    if(from<destination)std::rotate(from,from+1,destination);
+    else std::rotate(destination,from,from+1);
+    RebuildNav();
+    StorePrefs();
+}
 void MainWindow::RebuildNav(){
+    bool before=syncing;syncing=true;
     auto items=Navigation().MenuItems();items.Clear();
+    prefs.profileOrder.clear();
     for(auto const& s:sessions){
-        NavigationViewItem item;item.Content(box_value(H(s->profile.name)));item.Tag(box_value(H(s->profile.id)));item.Icon(ExeIcon(s->profile.game));items.Append(item);
+        auto id=s->profile.id;
+        prefs.profileOrder.push_back(id);
+        NavigationViewItem item;
+        item.Content(box_value(H(s->profile.name)));item.Tag(box_value(H(id)));item.Icon(ExeIcon(s->profile.game));
+        item.CanDrag(true);item.AllowDrop(true);
+        item.DragStarting([this,id](auto const&,DragStartingEventArgs const& e){
+            if(syncing||closing||dialogOpen||installing||sessions.size()<2){e.Cancel(true);return;}
+            dragProfile=id;dropProfile.clear();dropAfter=false;
+            e.Data().SetData(kProfileDragFormat,box_value(H(id)));
+            e.AllowedOperations(DataPackageOperation::Move);
+        });
+        item.DragOver([this,id](auto const& sender,DragEventArgs const& e){
+            if(closing||installing||dialogOpen||dragProfile.empty()||dragProfile==id||!e.DataView().Contains(kProfileDragFormat)){
+                e.AcceptedOperation(DataPackageOperation::None);e.Handled(true);return;
+            }
+            auto target=sender.template as<NavigationViewItem>();
+            bool after=e.GetPosition(target).Y>=target.ActualHeight()/2;
+            e.AcceptedOperation(DataPackageOperation::Move);
+            e.DragUIOverride().Caption(H(std::wstring(after?L"移到下方：":L"移到上方：")+W(unbox_value_or<hstring>(target.Content(),hstring{}))));
+            e.Handled(true);
+        });
+        item.Drop([this,id](auto const& sender,DragEventArgs const& e){
+            if(!closing&&!installing&&!dialogOpen&&!dragProfile.empty()&&dragProfile!=id&&e.DataView().Contains(kProfileDragFormat)){
+                auto target=sender.template as<NavigationViewItem>();
+                dropProfile=id;dropAfter=e.GetPosition(target).Y>=target.ActualHeight()/2;
+                e.AcceptedOperation(DataPackageOperation::Move);
+            }else e.AcceptedOperation(DataPackageOperation::None);
+            e.Handled(true);
+        });
+        item.DropCompleted([this,id](auto const&,DropCompletedEventArgs const& e){
+            auto target=std::move(dropProfile);auto after=dropAfter;
+            dragProfile.clear();dropProfile.clear();
+            if(e.DropResult()!=DataPackageOperation::Move||target.empty())return;
+            auto weak=get_weak();
+            DispatcherQueue().TryEnqueue([weak,id,target,after]{
+                if(auto self=weak.get())self->MoveProfile(id,target,after);
+            });
+        });
+        items.Append(item);
         ToolTipService::SetToolTip(item,box_value(H(s->profile.name)));
         if(s.get()==current)Navigation().SelectedItem(item);
     }
+    if(!current&&SettingsPage().Visibility()==Visibility::Visible)Navigation().SelectedItem(Navigation().SettingsItem());
+    syncing=before;
 }
 void MainWindow::Select(gas::Session* s){
     current=s;syncing=true;
