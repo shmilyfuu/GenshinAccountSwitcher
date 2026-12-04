@@ -282,7 +282,8 @@ namespace winrt::GameLauncher::implementation {
             co_await resume_after(std::chrono::milliseconds(initialPass ? 150 : 450));
             co_await uiContext;
 
-            if (m_core.IsGameRunning()) co_return;
+            if (m_core.IsGameRunning() || closing) co_return;
+            for(auto const& s:sessions)if(IsGenshin(s.get())&&(s->stage==gas::Stage::Game||s->stage==gas::Stage::Running))co_return;
 
             std::optional<gas::CurrentProbe> previous;
             std::optional<gas::CurrentProbe> settled;
@@ -303,7 +304,7 @@ namespace winrt::GameLauncher::implementation {
                 previous = std::move(probe);
                 co_await resume_after(std::chrono::milliseconds(200));
                 co_await uiContext;
-                if (m_core.IsGameRunning()) co_return;
+                if (m_core.IsGameRunning() || closing) co_return;
             }
 
             if (!settled)
@@ -752,6 +753,7 @@ void MainWindow::RefreshAccountLayout(){
     SwitchButton().Visibility(show?Visibility::Visible:Visibility::Collapsed);FpsPane().Visibility(show?Visibility::Visible:Visibility::Collapsed);
     for(auto const& item:{AccountRefreshItem(),UpdateMenuItem(),RenameMenuItem(),DeleteMenuItem(),RestoreMenuItem()})item.Visibility(show?Visibility::Visible:Visibility::Collapsed);
     AccountMenuSeparator().Visibility(show?Visibility::Visible:Visibility::Collapsed);
+    DeleteProfileItem().Visibility(show?Visibility::Collapsed:Visibility::Visible);
     if(show)RefreshUi(true,false);else CredentialStateText().Visibility(Visibility::Collapsed);
 }
 bool MainWindow::IsInteractionBlocked() const{
@@ -771,7 +773,7 @@ void MainWindow::UpdateButtonStates(){
     AccountsList().IsEnabled(!m_operationBusy&&!m_settlementRunning);
     if(current&&(current->stage==gas::Stage::Idle||current->stage==gas::Stage::Armed)){
         StartButton().IsEnabled(allowed&&gas::ValidExe(current->profile.game));
-        StartButton().Content(box_value(differs?L"切换并启动":L"启动游戏"));
+        StartButton().Content(box_value(m_core.IsGameRunning()?L"游戏运行中":differs?L"切换并启动":L"启动游戏"));
     }
     FpsToggle().IsEnabled(m_componentsChecked&&m_fpsComponentInstalled&&!installing&&!m_operationBusy);
     FpsDownloadButton().IsEnabled(!m_core.IsGameRunning()&&!installing&&!checking&&!m_operationBusy);

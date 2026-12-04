@@ -119,6 +119,7 @@
     <ClCompile Include="LauncherCore.cpp" />
     <ClCompile Include="NativeCore.cpp" />
     <ClCompile Include="AccountIntegration.cpp" />
+    <ClCompile Include="TrayIntegration.cpp" />
     <ClCompile Include="FpsIntegration.cpp" />
     <ClCompile Include="StartupDiagnostics.cpp" />
     <ClCompile Include="ReShadeConfig.cpp" />

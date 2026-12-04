@@ -28,7 +28,7 @@
                             <FontIcon Glyph="&#xE712;"/>
                             <Button.Flyout><MenuFlyout>
                                 <MenuFlyoutItem Text="重命名" Click="OnRenameClick"/>
-                                <MenuFlyoutItem Text="删除配置" Click="OnDeleteClick"/>
+                                <MenuFlyoutItem x:Name="DeleteProfileItem" Text="删除配置" Click="OnDeleteClick"/>
                                 <MenuFlyoutSeparator x:Name="AccountMenuSeparator" Visibility="Collapsed"/>
                                 <MenuFlyoutItem x:Name="AccountRefreshItem" Text="刷新账号状态" Click="OnAccountRefreshClick" Visibility="Collapsed"/>
                                 <MenuFlyoutItem x:Name="UpdateMenuItem" Text="更新所选账号登录态" Click="OnAccountUpdateClick" Visibility="Collapsed"/>

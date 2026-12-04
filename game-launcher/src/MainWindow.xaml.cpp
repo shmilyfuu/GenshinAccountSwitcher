@@ -66,6 +66,7 @@ void MainWindow::OnLoaded(IInspectable const&,RoutedEventArgs const&){
         });
         Navigation().PaneOpened([this](auto const&,auto const&){if(!syncing){prefs.paneOpen=true;StorePrefs();}});
         Navigation().PaneClosed([this](auto const&,auto const&){if(!syncing){prefs.paneOpen=false;StorePrefs();}});
+        RestoreWindowPlacement();InitTray();
         RebuildNav();gas::Session* initial=nullptr;
         for(auto& s:sessions)if(s->profile.id==prefs.selected)initial=s.get();
         if(!initial&&!sessions.empty())initial=sessions.front().get();Select(initial);
@@ -74,7 +75,7 @@ void MainWindow::OnLoaded(IInspectable const&,RoutedEventArgs const&){
         timer.Tick([this](auto const&,auto const&){Tick();});timer.Start();
         updateTimer=queue.CreateTimer();updateTimer.Interval(std::chrono::hours(1));updateTimer.IsRepeating(true);
         updateTimer.Tick([this](auto const&,auto const&){CheckAsync(false);});updateTimer.Start();
-        AppWindow().Closing([this](auto const&,auto const& e){if(installing&&!handoff){e.Cancel(true);return;}closing=true;m_appExiting=true;CloseFpsWorkerHandle();if(control&&control->CanCancel())control->Cancel();if(timer)timer.Stop();if(updateTimer)updateTimer.Stop();for(auto& s:sessions)s->stop();});
+        AppWindow().Closing([this](auto const&,auto const& e){if((installing||m_operationBusy||m_settlementRunning||dialogOpen)&&!handoff){e.Cancel(true);return;}SaveWindowPlacement();if(trayAdded&&!exitRequested&&!handoff){e.Cancel(true);ShowWindow(Hwnd(),SW_HIDE);return;}RemoveTray();closing=true;m_appExiting=true;CloseFpsWorkerHandle();if(control&&control->CanCancel())control->Cancel();if(timer)timer.Stop();if(updateTimer)updateTimer.Stop();for(auto& s:sessions)s->stop();});
         if(!warnings.empty())SetProgress(warnings,-1);
         CheckAsync(false);
     }catch(...){syncing=false;SetProgress(L"加载配置失败："+Error(),-1);}
@@ -131,9 +132,9 @@ void MainWindow::RefreshFields(){
 }
 void MainWindow::RefreshState(){
     CheckButton().IsEnabled(!checking&&!installing&&!dialogOpen);DownloadSource().IsEnabled(!checking&&!installing&&!dialogOpen);
-    Navigation().IsEnabled(!installing);
+    Navigation().IsEnabled(!installing&&!m_operationBusy);
     if(!current)return;auto& s=*current;
-    bool editable=!s.busy()&&!installing&&!dialogOpen;
+    bool editable=!s.busy()&&!installing&&!dialogOpen&&!m_operationBusy;
     for(auto const& c:{GameBrowse(),LaunchBrowse(),LaunchClear(),InjectorBrowse(),UseLocal(),InstallShade(),ProfileMenu()})c.IsEnabled(editable);
     InstallShade().IsEnabled(editable&&!checking);
     Arguments().IsEnabled(editable);ShadeEnabled().IsEnabled(editable);AutoWait().IsEnabled(s.profile.shade&&!installing&&!dialogOpen);
@@ -158,6 +159,7 @@ void MainWindow::OnShadeToggled(IInspectable const&,RoutedEventArgs const&){if(!
 void MainWindow::OnWaitToggled(IInspectable const&,RoutedEventArgs const&){if(!syncing&&current){auto p=current->profile;p.autoWait=AutoWait().IsOn();Save(std::move(p));}}
 void MainWindow::OnStartClick(IInspectable const&,RoutedEventArgs const&){
     if(!current||installing||dialogOpen||m_operationBusy)return;
+    if(IsGenshin(current))RefreshUi(false,false);
     SaveArguments();
     if(IsGenshin(current)&&(current->stage==gas::Stage::Idle||current->stage==gas::Stage::Armed)){
         if(IsInteractionBlocked())return;
@@ -211,11 +213,11 @@ fire_and_forget MainWindow::DeleteAsync(){
 }
 void MainWindow::Tick(){
     if(closing||installing)return;
+    AccountTick();
     for(auto& s:sessions){
-        if(dialogOpen&&s->stage==gas::Stage::Idle)continue;
+        if((dialogOpen||m_operationBusy||(IsGenshin(s.get())&&m_settlementRunning))&&s->stage==gas::Stage::Idle)continue;
         try{s->tick();}catch(...){s->stop();s->status=L"运行状态异常："+Error();}
     }
-    AccountTick();
     RefreshState();
 }
 bool MainWindow::RunningOrLaunching()const{
@@ -234,13 +236,13 @@ void MainWindow::OnCancelClick(IInspectable const&,RoutedEventArgs const&){if(co
 void MainWindow::OnCheckClick(IInspectable const&,RoutedEventArgs const&){CheckAsync(true);}
 void MainWindow::OnSourceChanged(IInspectable const&,SelectionChangedEventArgs const&){if(initialized&&!syncing&&!checking&&!installing){prefs.preferGitCode=DownloadSource().SelectedIndex()==1;StorePrefs();}}
 fire_and_forget MainWindow::CheckAsync(bool manual){
-    auto self=get_strong();if(!initialized||checking||installing||closing||dialogOpen)co_return;
+    auto self=get_strong();if(!initialized||checking||installing||closing||dialogOpen||m_operationBusy)co_return;
     checking=true;auto c=std::make_shared<gas::updates::DownloadControl>();control=c;SetProgress(L"正在检查更新…",-1);RefreshState();
     auto report=Reporter(c);bool mirror=prefs.preferGitCode;std::optional<gas::updates::Package> app,shadePkg;std::wstring appError,shadeError;
     apartment_context ui;co_await resume_background();
     appError=L"合并测试版本使用独立测试包更新";
     if(!c->Cancelled())try{shadePkg=gas::updates::FindPackage(gas::updates::Kind::Shade,{},false,report,mirror,c.get());}catch(...){shadeError=Error();}
-    co_await ui;checking=false;FinishProgress();if(closing||c->Cancelled())co_return;
+    co_await ui;checking=false;FinishProgress();if(closing||c->Cancelled()||m_operationBusy||dialogOpen)co_return;
     if(shadePkg)latestShade=shadePkg;
     bool newer=app&&gas::updates::CompareVersions(app->tag,gas::kAppVersion)>0;
     std::wstring message=app?(newer?L"可用版本："+app->tag:L"管理器已是最新版本"):L"管理器版本检查失败："+appError;
@@ -261,7 +263,7 @@ fire_and_forget MainWindow::UpdateAsync(gas::updates::Package package){
 }
 void MainWindow::OnInstallShade(IInspectable const&,RoutedEventArgs const&){InstallAsync();}
 fire_and_forget MainWindow::InstallAsync(){
-    auto self=get_strong();if(!current||current->busy()||installing||checking||dialogOpen||closing)co_return;
+    auto self=get_strong();if(!current||current->busy()||installing||checking||dialogOpen||closing||m_operationBusy)co_return;
     auto target=current;if(gas::TargetRunning(target->profile.game))co_return;
     for(auto const& other:sessions){
         if(other.get()==target)continue;

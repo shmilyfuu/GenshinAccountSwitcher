@@ -80,11 +80,11 @@ jobs:
           foreach ($n in @('GameLauncher.exe','resources.pri','fps-worker/GenshinFpsWorker.exe','fps-worker/UnlockerStub.dll','components/fps-worker.zip')) { if (!(Test-Path "$dist/$n")) { throw "Missing $n" } }
           Remove-Item "$dist/*.lib","$dist/*.exp" -ErrorAction SilentlyContinue
           New-Item release -ItemType Directory -Force | Out-Null
-          Compress-Archive -Path "$dist/*" -DestinationPath 'release/GameLauncher-v2.0.0-test.1-Windows-x64.zip' -Force
-          $hash = (Get-FileHash 'release/GameLauncher-v2.0.0-test.1-Windows-x64.zip' -Algorithm SHA256).Hash.ToLowerInvariant()
-          "$hash  GameLauncher-v2.0.0-test.1-Windows-x64.zip" | Set-Content -Encoding ascii 'release/GameLauncher-v2.0.0-test.1-Windows-x64.zip.sha256'
+          Compress-Archive -Path "$dist/*" -DestinationPath 'release/GameLauncher-v2.0.0-test.2-Windows-x64.zip' -Force
+          $hash = (Get-FileHash 'release/GameLauncher-v2.0.0-test.2-Windows-x64.zip' -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$hash  GameLauncher-v2.0.0-test.2-Windows-x64.zip" | Set-Content -Encoding ascii 'release/GameLauncher-v2.0.0-test.2-Windows-x64.zip.sha256'
       - uses: actions/upload-artifact@v4
         with:
-          name: GameLauncher-v2.0.0-test.1-Windows-x64
+          name: GameLauncher-v2.0.0-test.2-Windows-x64
           path: release/*
           if-no-files-found: error

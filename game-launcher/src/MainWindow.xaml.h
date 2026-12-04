@@ -40,6 +40,15 @@ struct MainWindow:MainWindowT<MainWindow>{
     void OnFpsNumberChanged(IInspectable const&,Microsoft::UI::Xaml::Controls::NumberBoxValueChangedEventArgs const&);
     void OnFpsSliderChanged(IInspectable const&,Microsoft::UI::Xaml::Controls::Primitives::RangeBaseValueChangedEventArgs const&);
 private:
+    bool trayAdded{},exitRequested{};
+    UINT taskbarCreated{};
+    void InitTray();
+    void RemoveTray() noexcept;
+    void RestoreWindow();
+    void TrayMenu();
+    void SaveWindowPlacement() noexcept;
+    void RestoreWindowPlacement() noexcept;
+    static LRESULT CALLBACK TraySubclass(HWND,UINT,WPARAM,LPARAM,UINT_PTR,DWORD_PTR);
     gas::AppCore m_core;
     gas::CurrentState m_currentState;
     gas::RegistrySnapshot m_lastRenderedSnapshot{};

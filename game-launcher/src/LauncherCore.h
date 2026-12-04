@@ -4,7 +4,7 @@
 #include <vector>
 namespace gas {
 namespace fs=std::filesystem;
-inline constexpr wchar_t kAppVersion[]=L"v2.0.0-test.1";
+inline constexpr wchar_t kAppVersion[]=L"v2.0.0-test.2";
 struct Profile {std::wstring id,name,game,launch,args,injector,frameworkName;bool shade{},autoWait{},genshin{};fs::path file;};
 struct Preferences {std::wstring selected;bool paneOpen{true},preferGitCode{};};
 fs::path Root();
