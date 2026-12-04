@@ -157,6 +157,34 @@ namespace
         return gas::RegistryValueBlob::Present(std::move(data));
     }
 
+    constexpr wchar_t const* kShadeDirectories[] = {
+        L"InjectResource", L"LauncherResource", L"reshade-shaders", L"Presets"
+    };
+
+    // Match the upstream injector's required resource layout.
+    std::wstring ShadeMissingFiles(fs::path const& root)
+    {
+        std::wstring missing;
+        const auto append=[&](wchar_t const* item)
+        {
+            if (!missing.empty()) missing += L"\n";
+            missing += item;
+        };
+        for (auto item : {L"inject.exe", L"ReShade64.dll",
+            L"LauncherResource\\INIBuild.exe", L"LauncherResource\\AddonWhitelist.txt",
+            L"InjectResource\\Fonts\\MiSans-Bold.ttf"})
+        {
+            std::error_code ec;
+            if (!fs::is_regular_file(root / item, ec) || ec) append(item);
+        }
+        for (auto item : kShadeDirectories)
+        {
+            std::error_code ec;
+            if (!fs::is_directory(root / item, ec) || ec) append(item);
+        }
+        return missing;
+    }
+
     bool EqualNoCase(std::wstring const& a, std::wstring const& b)
     {
         return _wcsicmp(a.c_str(), b.c_str()) == 0;
@@ -213,6 +241,28 @@ namespace gas
     void AppCore::Initialize()
     {
         EnsureWritableDirectories();
+        updates::CleanupFinishedUpdates(m_baseDirectory);
+        try
+        {
+            auto tools=m_baseDirectory/L"tools"/L"diagnostics";
+            for(auto name:{L"collect-diagnostics.cmd",L"collect-diagnostics.ps1"})
+            {
+                auto old=m_baseDirectory/name;
+                if(!fs::is_regular_file(old))continue;
+                updates::RejectReparsePath(old);updates::RejectReparsePath(tools);
+                auto destination=tools/name;
+                if(fs::exists(destination))destination=tools/L"legacy"/name;
+                if(!fs::exists(destination)){fs::create_directories(destination.parent_path());fs::rename(old,destination);}
+            }
+            auto old=m_baseDirectory/L"checksums.sha256",current=m_baseDirectory/L"components"/L"checksums.sha256";
+            if(fs::is_regular_file(old))
+            {
+                updates::RejectReparsePath(old);updates::RejectReparsePath(current);
+                if(fs::is_regular_file(current))fs::remove(old);
+                else {fs::create_directories(current.parent_path());fs::rename(old,current);}
+            }
+        }
+        catch(...) {Log(L"Directory",L"Layout migration deferred");}
         LoadAccounts();
         Log(L"Initialize", L"Success");
     }
@@ -566,7 +616,7 @@ namespace gas
     bool AppCore::IsGameRunning() const
     {
         HANDLE snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
-        if (snapshot == INVALID_HANDLE_VALUE) return false;
+        if (snapshot == INVALID_HANDLE_VALUE) return true;
         PROCESSENTRY32W entry{};
         entry.dwSize = sizeof(entry);
         bool found = false;
@@ -580,7 +630,9 @@ namespace gas
                     break;
                 }
             } while (Process32NextW(snapshot, &entry));
+            if (!found && GetLastError() != ERROR_NO_MORE_FILES) found = true;
         }
+        else found = true;
         CloseHandle(snapshot);
         return found;
     }
@@ -622,19 +674,7 @@ namespace gas
 
     std::wstring AppCore::LocalReShadeMissingFiles() const
     {
-        const auto root = LocalReShadeDirectory();
-        std::wstring missing;
-        for (auto file : { L"inject.exe", L"ReShade64.dll", L"LauncherResource\\INIBuild.exe",
-            L"LauncherResource\\AddonWhitelist.txt" })
-        {
-            std::error_code ec;
-            if (!fs::is_regular_file(root / file, ec) || ec)
-            {
-                if (!missing.empty()) missing += L"\n";
-                missing += file;
-            }
-        }
-        return missing;
+        return ShadeMissingFiles(LocalReShadeDirectory());
     }
 
     bool AppCore::LocalReShadeInstalled() const
@@ -657,202 +697,248 @@ namespace gas
         return missing;
     }
 
-    OperationResult AppCore::InstallComponent(bool fps, std::function<void(std::wstring const&)> const& progress) const
+    std::wstring AppCore::LocalReShadeRelease() const
     {
-        // The staged package is verified before any installed file is changed.
+        try
+        {
+            auto meta = winrt::Windows::Data::Json::JsonObject::Parse(winrt::hstring(ReadTextUtf8(LocalReShadeDirectory() / L".gas-release.json")));
+            auto tag = std::wstring(meta.GetNamedString(L"tag", L"").c_str());
+            updates::CompareVersions(tag, tag);
+            return tag;
+        }
+        catch (...) { return {}; }
+    }
+
+    std::pair<std::wstring,std::wstring> AppCore::VerifyInstalledComponents() const
+    {
+        std::wstring fps = FpsMissingFiles(), shade = LocalReShadeMissingFiles();
+        if (fps.empty())
+        {
+            try
+            {
+                const auto file = m_baseDirectory / L"components" / L"checksums.sha256";
+                if (fs::is_regular_file(file))
+                {
+                    std::ifstream in(file);
+                    std::string line;
+                    while (std::getline(in,line))
+                    {
+                        std::istringstream stream(line);
+                        std::string hash, name;
+                        stream >> hash >> name;
+                        if (name == "fps-worker\\GenshinFpsWorker.exe" || name == "fps-worker\\UnlockerStub.dll")
+                        {
+                            std::transform(hash.begin(),hash.end(),hash.begin(),[](unsigned char ch){return static_cast<char>(std::tolower(ch));});
+                            if (updates::Sha256(m_baseDirectory / fs::path(name)) != winrt::to_hstring(hash).c_str())
+                                fps += L"校验异常：" + fs::path(name).filename().wstring() + L"\n";
+                        }
+                    }
+                }
+            }
+            catch (...) { fps = L"帧率组件校验失败"; }
+        }
+        if (shade.empty())
+        {
+            try
+            {
+                auto root = LocalReShadeDirectory();
+                if (fs::is_regular_file(root / L".gas-release.json"))
+                {
+                    auto meta = winrt::Windows::Data::Json::JsonObject::Parse(winrt::hstring(ReadTextUtf8(root / L".gas-release.json")));
+                    auto hashes = meta.GetNamedObject(L"files");
+                    for (auto name : {L"inject.exe", L"ReShade64.dll", L"LauncherResource\\INIBuild.exe", L"LauncherResource\\AddonWhitelist.txt"})
+                    {
+                        if (updates::Sha256(root / name) != hashes.GetNamedString(name,L"").c_str())
+                            shade += L"校验异常：" + std::wstring(name) + L"\n";
+                    }
+                }
+            }
+            catch (...) { shade = L"OpenHoYoShade 校验失败"; }
+        }
+        return {fps,shade};
+    }
+
+    OperationResult AppCore::InstallComponent(bool fps, std::wstring const& tag, updates::Progress const& progress, bool preferGitCode, updates::DownloadControl* control) const
+    {
         fs::path stage;
-        std::vector<std::pair<fs::path, fs::path>> replacements;
+        std::vector<std::pair<fs::path,fs::path>> replacements;
         std::vector<fs::path> added;
         try
         {
+            if (IsGameRunning()) return OperationResult::Fail(L"请退出原神后安装组件。");
+            updates::RejectReparsePath(m_baseDirectory);
             GUID guid{};
             if (FAILED(CoCreateGuid(&guid))) throw std::runtime_error("component-stage");
-            stage = m_baseDirectory / (L".component-" + GuidToString(guid));
-            fs::create_directories(stage);
+            stage = updates::UpdateWorkDirectory(m_baseDirectory) / (L".component-" + GuidToString(guid));
+            fs::create_directory(stage);
             auto archive = stage / L"package.zip";
-            auto checksum = stage / L"package.sha256";
-            auto download = [&](std::wstring const& url, fs::path const& output)
-            {
-                if (FAILED(URLDownloadToFileW(nullptr, url.c_str(), output.c_str(), 0, nullptr)) ||
-                    !fs::is_regular_file(output)) throw std::runtime_error("component-download");
-            };
-            progress(L"正在获取组件…");
+            std::wstring installedTag;
+            progress(L"正在获取组件…",-1);
             if (fps)
             {
-                const auto cache = m_baseDirectory / L"components";
-                const auto localHash = cache / L"fps-worker.zip.sha256";
-                if (!fs::is_regular_file(localHash))
-                    throw std::runtime_error("fps-manifest-missing");
-                fs::copy_file(localHash, checksum);
-                const auto localZip = cache / L"fps-worker.zip";
-                if (fs::is_regular_file(localZip))
-                    fs::copy_file(localZip, archive);
-                else
-                    download(L"https://github.com/shmilyfuu/GenshinAccountSwitcher/releases/download/v1.1.0/fps-worker.zip", archive);
+                auto cache = m_baseDirectory / L"components";
+                auto localZip = cache / L"fps-worker.zip";
+                auto localHash = cache / L"fps-worker.zip.sha256";
+                std::wstring expected;
+                if (fs::is_regular_file(localHash))
+                {
+                    std::ifstream in(localHash);
+                    std::string hash;
+                    in >> hash;
+                    std::transform(hash.begin(),hash.end(),hash.begin(),[](unsigned char ch){return static_cast<char>(std::tolower(ch));});
+                    if (hash.size()==64 && hash.find_first_not_of("0123456789abcdef")==std::string::npos)
+                        expected=winrt::to_hstring(hash).c_str();
+                }
+                bool cached=false;
+                if (!expected.empty() && fs::is_regular_file(localZip))
+                {
+                    progress(L"正在校验本地帧率组件…",-1);
+                    if (updates::Sha256(localZip)==expected)
+                    {
+                        fs::copy_file(localZip,archive);
+                        cached=true;
+                    }
+                }
+                if (!cached)
+                {
+                    auto release = updates::FindPackage(updates::Kind::Fps,kAppVersion,true,progress,preferGitCode,control);
+                    if (!release) throw std::runtime_error("fps-matching-release-unavailable");
+                    updates::DownloadVerified(*release,archive,progress,expected,control);
+                }
             }
             else
             {
-                const std::wstring url = L"https://github.com/DuolaD/HoYoShade/releases/download/V3.0.0-Beta.9/OpenHoYoShade-V3.0.0-Beta.9.zip";
-                download(url + L".sha256", checksum);
-                progress(L"正在下载 OpenHoYoShade…");
-                download(url, archive);
+                auto release = updates::FindPackage(updates::Kind::Shade,tag,false,progress,preferGitCode,control);
+                if (!release) throw std::runtime_error("shade-release-unavailable");
+                installedTag=release->tag;
+                updates::DownloadVerified(*release,archive,progress,{},control);
             }
-
-            progress(L"正在校验组件…");
-            std::ifstream hashStream(checksum, std::ios::binary);
-            std::string expected;
-            hashStream >> expected;
-            std::transform(expected.begin(), expected.end(), expected.begin(), [](unsigned char c) {
-                return static_cast<char>(std::tolower(c));
-            });
-            if (expected.size() != 64 || expected.find_first_not_of("0123456789abcdef") != std::string::npos)
-                throw std::runtime_error("component-checksum-format");
-
-            struct HashGuard
+            if(control)control->Seal();
+            auto extracted=stage/L"extracted";
+            updates::Extract(archive,extracted,progress);
+            auto target=fps?m_baseDirectory/L"fps-worker":LocalReShadeDirectory();
+            const std::vector<fs::path> required=fps?
+                std::vector<fs::path>{L"GenshinFpsWorker.exe",L"UnlockerStub.dll",L"LICENSE-FPS-UNLOCKER.txt"}:
+                std::vector<fs::path>{L"inject.exe",L"ReShade64.dll",L"LauncherResource\\INIBuild.exe",
+                    L"LauncherResource\\AddonWhitelist.txt",L"LICENSE",L"ReShade_LICENSE"};
+            for(auto const& item:required)
+                if(!fs::is_regular_file(extracted/item))
+                    throw std::runtime_error("component-package-layout");
+            if(!fps)
             {
-                HCRYPTPROV provider{};
-                HCRYPTHASH hash{};
-                ~HashGuard()
-                {
-                    if (hash) CryptDestroyHash(hash);
-                    if (provider) CryptReleaseContext(provider, 0);
-                }
-            } crypto;
-            if (!CryptAcquireContextW(&crypto.provider, nullptr, nullptr, PROV_RSA_AES, CRYPT_VERIFYCONTEXT) ||
-                !CryptCreateHash(crypto.provider, CALG_SHA_256, 0, 0, &crypto.hash))
-                throw std::runtime_error("component-hash");
-            std::ifstream input(archive, std::ios::binary);
-            if (!input) throw std::runtime_error("component-archive");
-            std::array<char, 65536> buffer{};
-            while (input)
-            {
-                input.read(buffer.data(), static_cast<std::streamsize>(buffer.size()));
-                const auto count = input.gcount();
-                if (count > 0 && !CryptHashData(crypto.hash, reinterpret_cast<BYTE const*>(buffer.data()), static_cast<DWORD>(count), 0))
-                    throw std::runtime_error("component-hash");
+                auto missing=ShadeMissingFiles(extracted);
+                if(!missing.empty())
+                    throw std::runtime_error(winrt::to_string(winrt::hstring(L"发行包缺少资源：\n"+missing)));
+                using namespace winrt::Windows::Data::Json;
+                JsonObject meta,hashes;
+                meta.Insert(L"tag",JsonValue::CreateStringValue(winrt::hstring(installedTag)));
+                for(auto name:{L"inject.exe",L"ReShade64.dll",L"LauncherResource\\INIBuild.exe",L"LauncherResource\\AddonWhitelist.txt"})
+                    hashes.Insert(name,JsonValue::CreateStringValue(winrt::hstring(updates::Sha256(extracted/name))));
+                meta.Insert(L"files",hashes);
+                AtomicWriteTextUtf8(extracted/L".gas-release.json",meta.Stringify().c_str());
             }
-            if (!input.eof()) throw std::runtime_error("component-read");
-            input.close();
-            BYTE digest[32]{};
-            DWORD length = sizeof(digest);
-            if (!CryptGetHashParam(crypto.hash, HP_HASHVAL, digest, &length, 0) || length != sizeof(digest))
-                throw std::runtime_error("component-hash");
-            std::string actual;
-            for (auto byte : digest)
-            {
-                constexpr char hex[] = "0123456789abcdef";
-                actual += hex[byte >> 4];
-                actual += hex[byte & 15];
-            }
-            if (actual != expected) throw std::runtime_error("component-checksum");
-
-            progress(L"正在解压组件…");
-            auto extracted = stage / L"extracted";
-            fs::create_directories(extracted);
-            wchar_t systemDir[MAX_PATH + 1]{};
-            const auto systemLength = GetSystemDirectoryW(systemDir, static_cast<UINT>(std::size(systemDir)));
-            if (!systemLength || systemLength >= std::size(systemDir)) throw std::runtime_error("component-system-dir");
-            const auto tar = fs::path(systemDir) / L"tar.exe";
-            auto command = L"\"" + tar.wstring() + L"\" -xf \"" + archive.wstring() + L"\" -C \"" + extracted.wstring() + L"\"";
-            STARTUPINFOW startup{};
-            startup.cb = sizeof(startup);
-            PROCESS_INFORMATION pi{};
-            if (!CreateProcessW(tar.c_str(), command.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW,
-                nullptr, stage.c_str(), &startup, &pi)) throw std::runtime_error("component-extract");
-            winrt::handle child{ pi.hProcess }, thread{ pi.hThread };
-            const auto wait = WaitForSingleObject(child.get(), 120000);
-            if (wait != WAIT_OBJECT_0)
-            {
-                TerminateProcess(child.get(), ERROR_TIMEOUT);
-                WaitForSingleObject(child.get(), 5000);
-                throw std::runtime_error("component-extract-timeout");
-            }
-            DWORD code{};
-            if (!GetExitCodeProcess(child.get(), &code) || code != 0)
-                throw std::runtime_error("component-extract");
-
-            const auto target = fps ? m_baseDirectory / L"fps-worker" : LocalReShadeDirectory();
-            const std::vector<fs::path> required = fps ?
-                std::vector<fs::path>{ L"GenshinFpsWorker.exe", L"UnlockerStub.dll", L"LICENSE-FPS-UNLOCKER.txt" } :
-                std::vector<fs::path>{ L"inject.exe", L"ReShade64.dll", L"LauncherResource\\INIBuild.exe",
-                    L"LauncherResource\\AddonWhitelist.txt", L"LICENSE", L"ReShade_LICENSE" };
-            for (auto const& item : required)
-                if (!fs::is_regular_file(extracted / item)) throw std::runtime_error("component-package-layout");
-
-            progress(L"正在安装组件…");
-            auto backupRoot = stage / L"backup";
+            if(IsGameRunning())throw std::runtime_error("component-game-running");
+            updates::RejectReparsePath(target);
+            auto backupRoot=stage/L"backup";
             fs::create_directories(target);
-            for (auto const& entry : fs::recursive_directory_iterator(extracted))
+            std::vector<fs::path> files;
+            for(auto const& entry:fs::recursive_directory_iterator(extracted))
             {
-                const auto relative = entry.path().lexically_relative(extracted);
-                const auto destination = target / relative;
-                if (entry.is_symlink()) throw std::runtime_error("component-symlink");
-                if (entry.is_directory())
+                updates::RejectReparsePath(entry.path());
+                if(entry.is_directory())continue;
+                if(!entry.is_regular_file())throw std::runtime_error("component-entry");
+                files.push_back(entry.path().lexically_relative(extracted));
+            }
+            replacements.reserve(files.size());added.reserve(files.size());
+            size_t done=0;
+            for(auto const& relative:files)
+            {
+                if(IsGameRunning())throw std::runtime_error("component-game-running");
+                auto destination=target/relative;
+                updates::RejectReparsePath(destination);
+                auto first=relative.begin()->wstring();
+                const bool userResource=!fps&&(_wcsicmp(first.c_str(),L"reshade-shaders")==0||
+                    _wcsicmp(first.c_str(),L"Presets")==0||_wcsicmp(first.c_str(),L"ScreenShot")==0||
+                    _wcsicmp(first.c_str(),L"ReShade.ini")==0);
+                if(fs::exists(destination))
                 {
-                    fs::create_directories(destination);
-                    continue;
-                }
-                if (!entry.is_regular_file()) throw std::runtime_error("component-entry");
-                const auto first = relative.begin()->wstring();
-                const bool userResource = !fps && (_wcsicmp(first.c_str(), L"reshade-shaders") == 0 ||
-                    _wcsicmp(first.c_str(), L"Presets") == 0 || _wcsicmp(first.c_str(), L"ScreenShot") == 0);
-                if (fs::exists(destination))
-                {
-                    if (userResource) continue;
-                    if (!fs::is_regular_file(destination)) throw std::runtime_error("component-target");
-                    const auto backup = backupRoot / relative;
+                    if(userResource){++done;continue;}
+                    if(!fs::is_regular_file(destination))throw std::runtime_error("component-target");
+                    auto backup=backupRoot/relative;
                     fs::create_directories(backup.parent_path());
-                    replacements.emplace_back(destination, backup);
-                    fs::rename(destination, backup);
+                    replacements.emplace_back(destination,backup);
+                    fs::rename(destination,backup);
                 }
                 else added.push_back(destination);
                 fs::create_directories(destination.parent_path());
-                fs::rename(entry.path(), destination);
+                fs::rename(extracted/relative,destination);
+                progress(L"正在安装组件 · "+std::to_wstring(++done)+L" / "+std::to_wstring(files.size()),
+                         double(done)/double(files.size()));
             }
-            if (fps ? !FpsMissingFiles().empty() : !LocalReShadeInstalled())
+            if(!fps)
+            {
+                for(auto dir:kShadeDirectories)
+                {
+                    auto destination=target/dir;
+                    updates::RejectReparsePath(destination);
+                    fs::create_directories(destination);
+                }
+            }
+            if(fps?!FpsMissingFiles().empty():!LocalReShadeInstalled())
                 throw std::runtime_error("component-install-incomplete");
-            std::error_code ec;
-            fs::remove_all(stage, ec);
-            Log(L"Component", fps ? L"FPS | Installed" : L"ReShade | Installed");
-            return OperationResult::Ok(fps ? L"帧率组件安装完成。" : L"ReShade 框架安装完成。");
+            progress(L"组件安装完成",1);
+            updates::RemoveFinishedStage(stage);
+            Log(L"Component",fps?L"FPS | Installed":L"ReShade | Installed "+installedTag);
+            return OperationResult::Ok(fps?L"帧率组件安装完成。":L"OpenHoYoShade "+installedTag+L" 安装完成。");
         }
-        catch (std::exception const& error)
+        catch(...)
         {
-            std::error_code ec;
-            bool rollbackFailed = false;
-            for (auto const& file : added)
+            std::wstring detail=L"component-error";
+            try{throw;}catch(std::exception const& e){detail=winrt::to_hstring(e.what()).c_str();}catch(...){}
+            std::error_code ec;bool failed=false;
+            for(auto const& file:added){fs::remove(file,ec);if(ec)failed=true;}
+            for(auto i=replacements.rbegin();i!=replacements.rend();++i)
             {
-                fs::remove(file, ec);
-                if (ec) rollbackFailed = true;
+                if(!fs::exists(i->second,ec)){if(ec)failed=true;continue;}
+                fs::remove(i->first,ec);if(ec){failed=true;continue;}
+                fs::rename(i->second,i->first,ec);if(ec)failed=true;
             }
-            for (auto i = replacements.rbegin(); i != replacements.rend(); ++i)
-            {
-                const auto backupExists = fs::exists(i->second, ec);
-                if (ec) { rollbackFailed = true; continue; }
-                if (!backupExists) continue;
-                fs::remove(i->first, ec);
-                if (ec) { rollbackFailed = true; continue; }
-                fs::rename(i->second, i->first, ec);
-                if (ec) rollbackFailed = true;
-            }
-            if (!stage.empty() && !rollbackFailed) fs::remove_all(stage, ec);
-            const auto detail = winrt::to_hstring(error.what());
-            Log(L"Component", L"Failed | " + std::wstring(detail.c_str()));
-            if (rollbackFailed)
-                return OperationResult::Fail(L"组件安装失败，备份保留于：\n" + stage.wstring());
-            if (std::string(error.what()) == "fps-manifest-missing")
-                return OperationResult::Fail(L"缺少本版本的 FPS 组件校验清单，请重新获取完整管理器安装包。");
-            return OperationResult::Fail(L"组件安装失败：" + std::wstring(detail.c_str()));
+            if(!stage.empty()&&!failed)updates::RemoveFinishedStage(stage);
+            Log(L"Component",L"Failed | "+detail);
+            if(failed)return OperationResult::Fail(L"组件安装失败，备份保留于：\n"+stage.wstring());
+            if(control&&control->Cancelled())return OperationResult::Fail(L"下载已取消。");
+            return OperationResult::Fail(L"组件安装失败："+detail);
         }
-        catch (...)
-        {
-            return OperationResult::Fail(L"组件安装异常，请检查临时组件目录及日志。");
-        }
+    }
+
+    bool AppCore::PreferGitCode() const { return LoadSettings().preferGitCode; }
+
+    OperationResult AppCore::SetPreferGitCode(bool enabled)
+    {
+        try {auto settings=LoadSettings();settings.preferGitCode=enabled;SaveSettings(settings);return OperationResult::Ok(enabled?L"下载来源：GitCode":L"下载来源：GitHub");}
+        catch(...) {return OperationResult::Fail(L"下载来源保存失败。");}
     }
 
     bool AppCore::LocalReShadeEnabled() const
     {
         return LoadSettings().localReShadeEnabled;
+    }
+
+    bool AppCore::LocalReShadeAutoWait() const
+    {
+        return LoadSettings().localReShadeAutoWait;
+    }
+
+    OperationResult AppCore::SetLocalReShadeAutoWait(bool enabled)
+    {
+        try
+        {
+            auto settings = LoadSettings();
+            settings.localReShadeAutoWait = enabled;
+            SaveSettings(settings);
+            return OperationResult::Ok(enabled ? L"已启用 ReShade 自动等待。" : L"已关闭 ReShade 自动等待。");
+        }
+        catch (...) { return OperationResult::Fail(L"保存自动等待设置失败。"); }
     }
 
     std::wstring AppCore::LocalReShadeVersion() const
@@ -876,7 +962,7 @@ namespace gas
         return result;
     }
 
-    OperationResult AppCore::SetLocalReShadeEnabled(bool enabled)
+    OperationResult AppCore::SetLocalReShadeEnabled(bool enabled, bool resetAutoWait)
     {
         try
         {
@@ -888,6 +974,7 @@ namespace gas
             }
             auto settings = LoadSettings();
             settings.localReShadeEnabled = enabled;
+            if (!enabled && resetAutoWait) settings.localReShadeAutoWait=false;
             SaveSettings(settings);
             return OperationResult::Ok(enabled ? L"本地 ReShade 已启用。" : L"本地 ReShade 已关闭。");
         }
@@ -914,7 +1001,10 @@ namespace gas
         if (WaitForSingleObject(process.get(), 0) == WAIT_TIMEOUT)
         {
             if (TerminateProcess(process.get(), ERROR_CANCELLED))
-                Log(L"Companion", L"Stopped | pid=" + std::to_wstring(pid));
+            {
+                const auto stopped=WaitForSingleObject(process.get(), 2000)==WAIT_OBJECT_0;
+                Log(L"Companion", (stopped?L"Stopped | pid=":L"StopPending | pid=") + std::to_wstring(pid));
+            }
             else
                 Log(L"Companion", L"StopFailed | pid=" + std::to_wstring(pid) +
                     L" | error=" + std::to_wstring(GetLastError()));
@@ -922,8 +1012,10 @@ namespace gas
         process.close();
     }
 
-    OperationResult AppCore::StartCompanion(CompanionSettings const& companion, winrt::handle& process) const
+    OperationResult AppCore::StartCompanion(CompanionSettings const& companion, winrt::handle& process, winrt::handle& job, DWORD& exitCode) const
     {
+        exitCode=0;
+        winrt::handle ownedJob;
         if (!companion.enabled) return OperationResult::Ok(L"");
         try
         {
@@ -936,6 +1028,15 @@ namespace gas
             auto command = L"\"" + exe.wstring() + L"\"";
             if (!companion.arguments.empty()) command += L" " + companion.arguments;
             const bool waitReady = !companion.readyMarker.empty();
+            if(waitReady)
+            {
+                auto missing=ShadeMissingFiles(exe.parent_path());
+                if(!missing.empty())
+                {
+                    exitCode=1001;
+                    return OperationResult::Fail(L"OpenHoYoShade 缺少资源：\n"+missing);
+                }
+            }
             Log(L"Companion", L"Request | path=" + exe.wstring() +
                 (waitReady ? L" | waitReady=true" : L" | waitReady=false"));
 
@@ -943,6 +1044,7 @@ namespace gas
             startup.StartupInfo.cb = waitReady ? sizeof(startup) : sizeof(STARTUPINFOW);
             winrt::handle stdoutRead, stdoutWrite, stderrRead, stderrWrite, input;
             std::vector<unsigned char> attributes;
+            HANDLE handles[3]{}, jobs[1]{};
             struct AttributeGuard
             {
                 PPROC_THREAD_ATTRIBUTE_LIST list{};
@@ -971,23 +1073,54 @@ namespace gas
                 if (in == INVALID_HANDLE_VALUE) throw Win32Error("CreateFileW");
                 input.attach(in);
 
+                ownedJob.attach(CreateJobObjectW(nullptr,nullptr));
+                if(!ownedJob) throw Win32Error("CreateJobObjectW");
+                JOBOBJECT_EXTENDED_LIMIT_INFORMATION jobInfo{};
+                jobInfo.BasicLimitInformation.LimitFlags=JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+                if(!SetInformationJobObject(ownedJob.get(),JobObjectExtendedLimitInformation,&jobInfo,sizeof(jobInfo)))
+                    throw Win32Error("SetInformationJobObject");
                 SIZE_T size = 0;
-                InitializeProcThreadAttributeList(nullptr, 1, 0, &size);
+                InitializeProcThreadAttributeList(nullptr, 2, 0, &size);
                 if (!size) throw Win32Error("InitializeProcThreadAttributeList");
                 attributes.resize(size);
                 startup.lpAttributeList = reinterpret_cast<PPROC_THREAD_ATTRIBUTE_LIST>(attributes.data());
-                if (!InitializeProcThreadAttributeList(startup.lpAttributeList, 1, 0, &size))
+                if (!InitializeProcThreadAttributeList(startup.lpAttributeList, 2, 0, &size))
                     throw Win32Error("InitializeProcThreadAttributeList");
                 attributeGuard.list = startup.lpAttributeList;
-                HANDLE handles[]{ stdoutWrite.get(), stderrWrite.get(), input.get() };
+                handles[0]=stdoutWrite.get(); handles[1]=stderrWrite.get(); handles[2]=input.get();
                 if (!UpdateProcThreadAttribute(startup.lpAttributeList, 0,
                     PROC_THREAD_ATTRIBUTE_HANDLE_LIST, handles, sizeof(handles), nullptr, nullptr))
                     throw Win32Error("UpdateProcThreadAttribute");
+                jobs[0]=ownedJob.get();
+                if(!UpdateProcThreadAttribute(startup.lpAttributeList,0,PROC_THREAD_ATTRIBUTE_JOB_LIST,
+                    jobs,sizeof(jobs),nullptr,nullptr))
+                    throw Win32Error("UpdateProcThreadAttribute-job");
 
                 startup.StartupInfo.dwFlags = STARTF_USESTDHANDLES;
                 startup.StartupInfo.hStdInput = input.get();
                 startup.StartupInfo.hStdOutput = stdoutWrite.get();
                 startup.StartupInfo.hStdError = stderrWrite.get();
+            }
+
+            // Beta.9 terminates already-running target processes during its startup.
+            // Fail closed if we cannot establish that the target is absent.
+            if (waitReady && _wcsicmp(companion.arguments.c_str(), L"YuanShen.exe") == 0)
+            {
+                const auto snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+                if (snap == INVALID_HANDLE_VALUE)
+                    return OperationResult::Fail(L"无法确认游戏进程状态。");
+                winrt::handle snapshot{ snap };
+                PROCESSENTRY32W entry{};
+                entry.dwSize = sizeof(entry);
+                if (!Process32FirstW(snapshot.get(), &entry))
+                    return OperationResult::Fail(L"无法确认游戏进程状态。");
+                do
+                {
+                    if (_wcsicmp(entry.szExeFile, L"YuanShen.exe") == 0)
+                        return OperationResult::Fail(L"原神已运行，请退出游戏后重试。");
+                } while (Process32NextW(snapshot.get(), &entry));
+                if (GetLastError() != ERROR_NO_MORE_FILES)
+                    return OperationResult::Fail(L"无法确认游戏进程状态。");
             }
 
             PROCESS_INFORMATION pi{};
@@ -1090,14 +1223,23 @@ namespace gas
                 {
                     DWORD code = 0;
                     GetExitCodeProcess(process.get(), &code);
+                    exitCode=code;
                     Log(L"Companion", L"EarlyExit | pid=" + std::to_wstring(pi.dwProcessId) +
                         L" | exitCode=" + std::to_wstring(code));
                     StopCompanion(process);
+                    if(code==1001)
+                    {
+                        auto missing=ShadeMissingFiles(exe.parent_path());
+                        return OperationResult::Fail(missing.empty()
+                            ? L"OpenHoYoShade 文件自检失败（1001），请检查组件资源、路径及访问权限。"
+                            : L"OpenHoYoShade 缺少资源：\n"+missing);
+                    }
                     return OperationResult::Fail(L"第三方程序提前退出（退出码 " + std::to_wstring(code) + L"）。");
                 }
                 if (ready->load())
                 {
                     Log(L"Companion", L"Ready | pid=" + std::to_wstring(pi.dwProcessId));
+                    job=std::move(ownedJob);
                     return OperationResult::Ok(L"第三方程序已就绪。");
                 }
                 Sleep(10);
@@ -1461,6 +1603,8 @@ namespace gas
             auto obj = winrt::Windows::Data::Json::JsonObject::Parse(winrt::hstring(text));
             settings.manualGamePath = obj.GetNamedString(L"manualGamePath", L"").c_str();
             settings.localReShadeEnabled = obj.GetNamedBoolean(L"localReShadeEnabled", false);
+            settings.localReShadeAutoWait = obj.GetNamedBoolean(L"localReShadeAutoWait", false);
+            settings.preferGitCode = obj.GetNamedBoolean(L"preferGitCode", obj.GetNamedBoolean(L"preferGitee", false));
         }
         catch (...) {}
         return settings;
@@ -1472,6 +1616,8 @@ namespace gas
         JsonObject obj;
         obj.Insert(L"manualGamePath", JsonValue::CreateStringValue(winrt::hstring(settings.manualGamePath)));
         obj.Insert(L"localReShadeEnabled", JsonValue::CreateBooleanValue(settings.localReShadeEnabled));
+        obj.Insert(L"localReShadeAutoWait", JsonValue::CreateBooleanValue(settings.localReShadeAutoWait));
+        obj.Insert(L"preferGitCode", JsonValue::CreateBooleanValue(settings.preferGitCode));
         AtomicWriteTextUtf8(m_settingsFile, obj.Stringify().c_str());
     }
 

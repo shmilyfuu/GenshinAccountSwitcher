@@ -144,7 +144,7 @@ def update_manifest(api, repo, project, tag, prerelease, root, expected):
     branch = repo.get("default_branch") or "main"
     if branch != "main":
         raise RuntimeError("Manifest repository must use main")
-    if project not in ("genshin-account-switcher", "openhoyoshade", "game-launcher") or not tag.startswith(project + "-"):
+    if project not in ("genshin-account-switcher", "openhoyoshade") or not tag.startswith(project + "-"):
         raise RuntimeError("Invalid manifest project or tag")
     path = f"manifests/{project}.json"
     endpoint = "/contents/" + path

@@ -1,0 +1,90 @@
+name: Build Unified Game Manager
+on:
+  push:
+    branches: [feature/unified-game-manager]
+    paths:
+      - 'game-launcher/**'
+      - 'fps-worker/**'
+      - '.github/workflows/build-unified-game-manager.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-2022
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: microsoft/setup-msbuild@v2
+      - name: Setup .NET 10
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Restore native packages
+        shell: pwsh
+        working-directory: .\game-launcher\src
+        run: |
+          nuget install Microsoft.WindowsAppSDK -Version 1.7.260224002 -OutputDirectory .\packages -NonInteractive
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          nuget install Microsoft.Windows.CppWinRT -Version 3.0.260715.1 -OutputDirectory .\packages -NonInteractive
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          nuget install Microsoft.Windows.SDK.BuildTools -Version 10.0.26100.8249 -OutputDirectory .\packages -NonInteractive
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Build WinUI 3 x64 Release
+        shell: pwsh
+        working-directory: .\game-launcher\src
+        run: |
+          msbuild .\GameLauncherNative.sln /m /p:Configuration=Release /p:Platform=x64 /v:minimal
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Publish headless FPS worker
+        shell: pwsh
+        run: |
+          dotnet publish .\fps-worker\GenshinFpsWorker.csproj -c Release -r win-x64 --self-contained true /p:PublishSingleFile=true /p:DebugType=None -o .\game-launcher\src\dist\fps-worker
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Compile upstream native unlock module
+        shell: pwsh
+        run: |
+          git clone --quiet https://github.com/34736384/genshin-fps-unlock.git .\fps-upstream
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          git -C .\fps-upstream checkout --quiet --detach 2b85d61dd06f6e11ad86fdd6bd90339f9abc58eb
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $out = Join-Path $env:GITHUB_WORKSPACE 'fps-upstream-binaries'
+          New-Item -ItemType Directory -Path $out -Force | Out-Null
+          $outArg = "/p:OutDir=$out\"
+          msbuild .\fps-upstream\UnlockerStub\UnlockerStub.vcxproj /m /p:Configuration=Release /p:Platform=x64 $outArg /v:minimal
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $dll = Join-Path $out 'UnlockerStub.dll'
+          if (!(Test-Path $dll)) { throw 'UnlockerStub.dll missing' }
+          Copy-Item $dll .\game-launcher\src\dist\fps-worker\UnlockerStub.dll
+          Copy-Item .\fps-upstream\LICENSE .\game-launcher\src\dist\fps-worker\LICENSE-FPS-UNLOCKER.txt
+
+      - name: Prepare FPS recovery package
+        shell: pwsh
+        run: |
+          $dist = '.\game-launcher\src\dist'
+          $components = Join-Path $dist 'components'
+          New-Item -ItemType Directory -Path $components -Force | Out-Null
+          $zip = Join-Path $components 'fps-worker.zip'
+          Compress-Archive -Path "$dist\fps-worker\*" -DestinationPath $zip -Force
+          (Get-FileHash $zip -Algorithm SHA256).Hash.ToLowerInvariant() | Set-Content -NoNewline -Encoding ascii "$zip.sha256"
+
+
+      - name: Package test build
+        shell: pwsh
+        run: |
+          $dist = 'game-launcher/src/dist'
+          foreach ($n in @('GameLauncher.exe','resources.pri','fps-worker/GenshinFpsWorker.exe','fps-worker/UnlockerStub.dll','components/fps-worker.zip')) { if (!(Test-Path "$dist/$n")) { throw "Missing $n" } }
+          Remove-Item "$dist/*.lib","$dist/*.exp" -ErrorAction SilentlyContinue
+          New-Item release -ItemType Directory -Force | Out-Null
+          Compress-Archive -Path "$dist/*" -DestinationPath 'release/GameLauncher-v2.0.0-test.1-Windows-x64.zip' -Force
+          $hash = (Get-FileHash 'release/GameLauncher-v2.0.0-test.1-Windows-x64.zip' -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$hash  GameLauncher-v2.0.0-test.1-Windows-x64.zip" | Set-Content -Encoding ascii 'release/GameLauncher-v2.0.0-test.1-Windows-x64.zip.sha256'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: GameLauncher-v2.0.0-test.1-Windows-x64
+          path: release/*
+          if-no-files-found: error

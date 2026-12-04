@@ -44,6 +44,7 @@ namespace winrt::GenshinAccountSwitcher::implementation
             m_fpsTarget = 120;
         }
         gas::diagnostics::TraceStartup("Fps.config-read.complete");
+        if (!m_fpsComponentInstalled) DisableUnavailableFps();
 
         gas::diagnostics::TraceStartup("Fps.inputs-set.begin");
         UpdateFpsInputs();
@@ -101,6 +102,17 @@ namespace winrt::GenshinAccountSwitcher::implementation
         }
     }
 
+    void MainWindow::DisableUnavailableFps()
+    {
+        if (m_fpsEnabled)
+        {
+            m_fpsEnabled=false;
+            m_fpsRestartPending=false;
+            SaveFpsSettings();
+        }
+        if (m_fpsControlsReady) UpdateFpsInputs();
+    }
+
     void MainWindow::UpdateFpsInputs()
     {
         m_syncingFpsControls = true;
@@ -108,18 +120,25 @@ namespace winrt::GenshinAccountSwitcher::implementation
         FpsToggleStateText().Text(m_fpsEnabled ? L"已启用" : L"已关闭");
         FpsNumber().Value(static_cast<double>(m_fpsTarget));
         FpsSlider().Value(static_cast<double>(m_fpsTarget));
-        FpsNumber().IsEnabled(m_fpsEnabled && m_fpsComponentInstalled && !m_operationBusy);
-        FpsSlider().IsEnabled(m_fpsEnabled && m_fpsComponentInstalled && !m_operationBusy);
+        FpsNumber().IsEnabled(m_componentsChecked && m_fpsEnabled && m_fpsComponentInstalled && !m_operationBusy);
+        FpsSlider().IsEnabled(m_componentsChecked && m_fpsEnabled && m_fpsComponentInstalled && !m_operationBusy);
         m_syncingFpsControls = false;
     }
 
     void MainWindow::OnFpsToggleChanged(IInspectable const&, RoutedEventArgs const&)
     {
         if (!m_fpsControlsReady || m_syncingFpsControls) return;
+        if (!m_componentsChecked || !m_fpsComponentInstalled)
+        {
+            DisableUnavailableFps();
+            UpdateFpsInputs();
+            return;
+        }
         m_fpsEnabled = FpsToggle().IsOn();
         UpdateFpsInputs();
         SaveFpsSettings();
-        if (m_fpsEnabled) EnsureFpsWorkerRunning();
+        if (!m_fpsEnabled && m_fpsWorkerProcess) m_fpsRestartPending = true;
+        if (m_fpsEnabled && !m_fpsConfigWriteFailed) EnsureFpsWorkerRunning();
         RefreshFpsStatus();
     }
 
@@ -156,7 +175,7 @@ namespace winrt::GenshinAccountSwitcher::implementation
 
     void MainWindow::EnsureFpsWorkerRunning()
     {
-        if (!m_fpsEnabled || m_appExiting) return;
+        if (!m_fpsEnabled || m_appExiting || !m_componentsChecked) return;
         if (m_fpsWorkerProcess)
         {
             if (WaitForSingleObject(m_fpsWorkerProcess, 0) == WAIT_TIMEOUT)
@@ -164,8 +183,9 @@ namespace winrt::GenshinAccountSwitcher::implementation
             CloseFpsWorkerHandle();
         }
 
+        m_fpsRestartPending = false;
         auto executable = m_core.BaseDirectory() / L"fps-worker" / L"GenshinFpsWorker.exe";
-        if (!m_core.FpsMissingFiles().empty())
+        if (!m_fpsComponentInstalled || !m_core.FpsMissingFiles().empty())
         {
             m_fpsWorkerLaunchFailed = true;
             return;
@@ -198,21 +218,33 @@ namespace winrt::GenshinAccountSwitcher::implementation
     {
         if (!m_fpsControlsReady) return;
 
+        if (m_fpsWorkerProcess && WaitForSingleObject(m_fpsWorkerProcess, 0) == WAIT_OBJECT_0)
+        {
+            CloseFpsWorkerHandle();
+            if (m_fpsRestartPending && m_fpsEnabled && !m_operationBusy && !m_fpsConfigWriteFailed)
+                EnsureFpsWorkerRunning();
+        }
+        else if (!m_fpsWorkerProcess && m_fpsRestartPending && m_fpsEnabled && !m_operationBusy && !m_fpsConfigWriteFailed)
+            EnsureFpsWorkerRunning();
+
         if (m_fpsConfigWriteFailed)
         {
             SetFpsStatus(L"帧率设置保存失败，请检查数据目录权限");
             return;
         }
 
-        if (!m_core.FpsMissingFiles().empty())
+        if (m_fpsComponentInstalled && !m_operationBusy && !m_core.FpsMissingFiles().empty())
+            RefreshLaunchSettingsUi();
+        if (!m_fpsComponentInstalled)
         {
+            DisableUnavailableFps();
             SetFpsStatus(L"帧率组件文件不完整，请下载修复");
             return;
         }
         if (!m_fpsEnabled)
         {
-            SetFpsStatus(m_fpsWorkerProcess && m_core.IsGameRunning()
-                ? L"已关闭，当前游戏退出后生效"
+            SetFpsStatus(m_fpsWorkerProcess
+                ? (m_core.IsGameRunning() ? L"已关闭，当前游戏退出后生效" : L"正在关闭帧率后台…")
                 : L"帧率解锁已关闭");
             return;
         }

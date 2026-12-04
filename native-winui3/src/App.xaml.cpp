@@ -2,6 +2,7 @@
 #include "App.xaml.h"
 #include "MainWindow.xaml.h"
 #include "StartupDiagnostics.h"
+#include "UpdateSupport.h"
 #include <microsoft.ui.xaml.window.h>
 #include <cmath>
 
@@ -26,7 +27,7 @@ namespace
         UINT dpi = GetDpiForWindow(hwnd);
         double scale = static_cast<double>(dpi) / 96.0;
         RECT rect{ 0, 0,
-            static_cast<LONG>(std::lround(780.0 * scale)),
+            static_cast<LONG>(std::lround(700.0 * scale)),
             static_cast<LONG>(std::lround(760.0 * scale)) };
         auto exStyle = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
 
@@ -66,7 +67,7 @@ namespace
             HWND hwnd{};
             window.as<::IWindowNative>()->get_WindowHandle(&hwnd);
             RECT client{};
-            float width = 780.0f, height = 760.0f;
+            float width = 700.0f, height = 760.0f;
             if (hwnd && GetClientRect(hwnd, &client))
             {
                 const auto dpi = GetDpiForWindow(hwnd);
@@ -119,6 +120,11 @@ namespace winrt::GenshinAccountSwitcher::implementation
         gas::diagnostics::TraceStartup("OnLaunched.begin");
         try
         {
+            if (gas::updates::IsApplyInvocation())
+            {
+                gas::updates::RunApplyWindow(m_window);
+                co_return;
+            }
             using Microsoft::Windows::AppLifecycle::AppInstance;
             gas::diagnostics::TraceStartup("OnLaunched.single-instance.begin");
             auto mainInstance = AppInstance::FindOrRegisterForKey(L"shmilyfuu.GenshinAccountSwitcher");
@@ -126,6 +132,7 @@ namespace winrt::GenshinAccountSwitcher::implementation
                 ? "OnLaunched.primary-instance" : "OnLaunched.redirected-instance");
             if (!mainInstance.IsCurrent())
             {
+                AllowSetForegroundWindow(mainInstance.ProcessId());
                 auto activation = AppInstance::GetCurrent().GetActivatedEventArgs();
                 gas::diagnostics::TraceStartup("OnLaunched.redirect.begin");
                 co_await mainInstance.RedirectActivationToAsync(activation);
@@ -154,6 +161,7 @@ namespace winrt::GenshinAccountSwitcher::implementation
 
             gas::diagnostics::TraceStartup("OnLaunched.activate.begin");
             m_window.Activate();
+            GetMainWindowImpl(m_window)->RestoreFromTray();
             gas::diagnostics::TraceStartup("OnLaunched.activate.complete");
         }
         catch (...)

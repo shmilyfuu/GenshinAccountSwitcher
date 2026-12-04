@@ -7,9 +7,12 @@
 #include <optional>
 #include <filesystem>
 #include <functional>
+#include "UpdateSupport.h"
 
 namespace gas
 {
+    inline constexpr wchar_t kAppVersion[] = L"v1.2.7";
+
     struct RegistryValueBlob
     {
         bool exists{ false };
@@ -48,6 +51,8 @@ namespace gas
     {
         std::wstring manualGamePath;
         bool localReShadeEnabled{ false };
+        bool localReShadeAutoWait{ false };
+        bool preferGitCode{ false };
     };
 
     enum class CurrentMatchKind
@@ -119,13 +124,20 @@ namespace gas
         std::filesystem::path LocalReShadeDirectory() const;
         bool LocalReShadeInstalled() const;
         std::wstring FpsMissingFiles() const;
-        OperationResult InstallComponent(bool fps, std::function<void(std::wstring const&)> const& progress) const;
+        OperationResult InstallComponent(bool fps, std::wstring const& tag, updates::Progress const& progress,
+                                         bool preferGitCode, updates::DownloadControl* control) const;
+        bool PreferGitCode() const;
+        OperationResult SetPreferGitCode(bool enabled);
+        std::wstring LocalReShadeRelease() const;
+        std::pair<std::wstring,std::wstring> VerifyInstalledComponents() const;
         std::wstring LocalReShadeMissingFiles() const;
         bool LocalReShadeEnabled() const;
+        bool LocalReShadeAutoWait() const;
+        OperationResult SetLocalReShadeAutoWait(bool enabled);
         std::wstring LocalReShadeVersion() const;
-        OperationResult SetLocalReShadeEnabled(bool enabled);
+        OperationResult SetLocalReShadeEnabled(bool enabled, bool resetAutoWait = false);
         CompanionSettings GetLocalReShadeSettings() const;
-        OperationResult StartCompanion(CompanionSettings const& companion, winrt::handle& process) const;
+        OperationResult StartCompanion(CompanionSettings const& companion, winrt::handle& process, winrt::handle& job, DWORD& exitCode) const;
         void StopCompanion(winrt::handle& process) const noexcept;
 
         bool IsGameRunning() const;

@@ -18,9 +18,10 @@
                         <Button Content="添加配置" Style="{StaticResource AccentButtonStyle}" HorizontalAlignment="Center" Click="OnAddClick"/>
                     </StackPanel>
                 </Grid>
-                <Grid x:Name="ProfilePage" MaxWidth="600" HorizontalAlignment="Stretch" Padding="16,12,16,12" RowSpacing="16" Visibility="Collapsed">
+                <Grid x:Name="ProfilePage" MaxWidth="1000" HorizontalAlignment="Stretch" Padding="16,12,16,12" RowSpacing="16" Visibility="Collapsed">
                     <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-                    <Grid ColumnSpacing="12">
+                    <Grid.ColumnDefinitions><ColumnDefinition x:Name="AccountColumn" Width="0"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                    <Grid Grid.ColumnSpan="2" ColumnSpacing="12">
                         <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                         <TextBlock x:Name="ProfileTitle" Style="{StaticResource TitleTextBlockStyle}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
                         <Button x:Name="ProfileMenu" Grid.Column="1" AutomationProperties.Name="配置操作">
@@ -28,10 +29,99 @@
                             <Button.Flyout><MenuFlyout>
                                 <MenuFlyoutItem Text="重命名" Click="OnRenameClick"/>
                                 <MenuFlyoutItem Text="删除配置" Click="OnDeleteClick"/>
+                                <MenuFlyoutSeparator x:Name="AccountMenuSeparator" Visibility="Collapsed"/>
+                                <MenuFlyoutItem x:Name="AccountRefreshItem" Text="刷新账号状态" Click="OnAccountRefreshClick" Visibility="Collapsed"/>
+                                <MenuFlyoutItem x:Name="UpdateMenuItem" Text="更新所选账号登录态" Click="OnAccountUpdateClick" Visibility="Collapsed"/>
+                                <MenuFlyoutItem x:Name="RenameMenuItem" Text="重命名所选账号" Click="OnAccountRenameClick" Visibility="Collapsed"/>
+                                <MenuFlyoutItem x:Name="DeleteMenuItem" Text="删除所选账号" Click="OnAccountDeleteClick" Visibility="Collapsed"/>
+                                <MenuFlyoutItem x:Name="RestoreMenuItem" Text="恢复上一次切换前状态" Click="OnAccountRestoreClick" Visibility="Collapsed"/>
                             </MenuFlyout></Button.Flyout>
                         </Button>
                     </Grid>
-                    <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                    <Grid x:Name="AccountPane" Grid.Row="1" Grid.Column="0" Visibility="Collapsed">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="*"/>
+                </Grid.RowDefinitions>
+            <StackPanel Grid.Row="0" Spacing="8" Margin="0,0,0,12">
+                <TextBlock Text="账号管理"
+                           Style="{StaticResource BodyStrongTextBlockStyle}" />
+
+                <Border Background="{ThemeResource ControlFillColorDefaultBrush}"
+                        BorderBrush="{ThemeResource ControlStrokeColorDefaultBrush}"
+                        BorderThickness="1"
+                        CornerRadius="{ThemeResource ControlCornerRadius}"
+                        Padding="16,12"
+                        MinHeight="64">
+                    <Grid ColumnSpacing="16" VerticalAlignment="Center">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+
+                        <StackPanel Spacing="2"
+                                    VerticalAlignment="Center">
+                            <TextBlock x:Name="CurrentAccountText"
+                                       Text="正在读取…"
+                                       TextTrimming="CharacterEllipsis"
+                                       Style="{StaticResource SubtitleTextBlockStyle}" />
+                            <TextBlock x:Name="CurrentUidText"
+                                       Text="UID —"
+                                       Style="{StaticResource CaptionTextBlockStyle}"
+                                       Opacity="0.72" />
+                        </StackPanel>
+
+                        <Border x:Name="CurrentAccountBadge"
+                                Grid.Column="1"
+                                Background="{ThemeResource SubtleFillColorSecondaryBrush}"
+                                CornerRadius="{ThemeResource ControlCornerRadius}"
+                                Padding="6,2"
+                                HorizontalAlignment="Right"
+                                VerticalAlignment="Center"
+                                Visibility="Collapsed">
+                            <TextBlock Text="当前账号" FontSize="11"
+                                       Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}"/>
+                        </Border>
+                        <Button x:Name="AddButton"
+                                Grid.Column="1"
+                                Content="添加当前账号"
+                                VerticalAlignment="Center"
+                                Click="OnAccountAddClick" />
+                    </Grid>
+                </Border>
+            </StackPanel>
+
+            <Grid Grid.Row="1">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                </Grid.RowDefinitions>
+
+                <Grid Margin="0,0,0,8">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Text="已保存账号"
+                               Style="{StaticResource BodyStrongTextBlockStyle}" />
+                    <TextBlock Grid.Column="1"
+                               x:Name="AccountCountText"
+                               Text="0 个"
+                               Style="{StaticResource CaptionTextBlockStyle}"
+                               Opacity="0.60"
+                               VerticalAlignment="Center" />
+                </Grid>
+
+                <ListView x:Name="AccountsList"
+                          Grid.Row="1"
+                          SelectionMode="Single"
+                          IsItemClickEnabled="False"
+                          HorizontalContentAlignment="Stretch"
+                          ScrollViewer.VerticalScrollBarVisibility="Auto"
+                          SelectionChanged="OnAccountSelectionChanged" />
+            </Grid>
+            </Grid>
+                    <ScrollViewer Grid.Row="1" Grid.Column="1" x:Name="GameSettingsScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                         <StackPanel Spacing="8" Padding="0,0,4,0">
                             <TextBlock Text="游戏设置" Style="{StaticResource BodyStrongTextBlockStyle}" Margin="0,0,0,4"/>
                             <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="{ThemeResource ControlCornerRadius}" Padding="12">
@@ -56,6 +146,23 @@
                                     <TextBox x:Name="Arguments" Header="启动参数" PlaceholderText="输入启动参数（可选）" LostFocus="OnArgumentsLostFocus"/>
                                 </StackPanel>
                             </Expander>
+                            <StackPanel x:Name="FpsPane" Spacing="8" Visibility="Collapsed">
+                                <TextBlock Text="帧率解锁" Style="{StaticResource BodyStrongTextBlockStyle}"/>
+                                <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="{ThemeResource ControlCornerRadius}" Padding="12">
+                                    <StackPanel Spacing="8">
+                                        <Grid ColumnSpacing="8"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                            <StackPanel Spacing="2"><TextBlock Text="帧率解锁"/><TextBlock x:Name="FpsToggleStateText" Style="{StaticResource CaptionTextBlockStyle}"/></StackPanel>
+                                            <ToggleSwitch x:Name="FpsToggle" Grid.Column="1" OnContent="{x:Null}" OffContent="{x:Null}" Width="44" MinWidth="0"/>
+                                        </Grid>
+                                        <NumberBox x:Name="FpsNumber" Header="目标帧率" Minimum="1" Maximum="1000" Value="120" SpinButtonPlacementMode="Compact"/>
+                                        <Slider x:Name="FpsSlider" Minimum="1" Maximum="1000" Value="120" StepFrequency="1"/>
+                                        <Grid ColumnSpacing="8"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                            <TextBlock x:Name="FpsComponentText" TextWrapping="Wrap" Style="{StaticResource CaptionTextBlockStyle}"/>
+                                            <Button x:Name="FpsDownloadButton" Grid.Column="1" Content="修复" Click="OnFpsRepairClick"/>
+                                        </Grid>
+                                    </StackPanel>
+                                </Border>
+                            </StackPanel>
                             <TextBlock Text="ReShade" Style="{StaticResource BodyStrongTextBlockStyle}" Margin="0,12,0,4"/>
                             <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="{ThemeResource ControlCornerRadius}" Padding="12">
                                 <Grid ColumnSpacing="8">
@@ -111,13 +218,17 @@
                             </Border>
                         </StackPanel>
                     </ScrollViewer>
-                    <StackPanel Grid.Row="2" Spacing="8">
+                    <StackPanel Grid.Row="2" Grid.ColumnSpan="2" Spacing="8">
                         <Grid ColumnSpacing="8">
                             <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                             <TextBlock x:Name="StatusText" TextWrapping="Wrap" VerticalAlignment="Center" Style="{StaticResource CaptionTextBlockStyle}"/>
                             <Button Grid.Column="1" Content="查看日志" Click="OnLogsClick"/>
                         </Grid>
-                        <Button x:Name="StartButton" Content="启动游戏" Style="{StaticResource AccentButtonStyle}" HorizontalAlignment="Stretch" Height="36" Click="OnStartClick"/>
+                        <TextBlock x:Name="CredentialStateText" TextWrapping="Wrap" Style="{StaticResource CaptionTextBlockStyle}" Visibility="Collapsed"/>
+                        <Grid ColumnSpacing="8"><Grid.ColumnDefinitions><ColumnDefinition x:Name="SwitchColumn" Width="0"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                            <Button x:Name="SwitchButton" Content="切换账号" HorizontalAlignment="Stretch" Height="36" Visibility="Collapsed" Click="OnAccountSwitchClick"/>
+                            <Button x:Name="StartButton" Grid.Column="1" Content="启动游戏" Style="{StaticResource AccentButtonStyle}" HorizontalAlignment="Stretch" Height="36" Click="OnStartClick"/>
+                        </Grid>
                     </StackPanel>
                 </Grid>
                 <Grid x:Name="SettingsPage" MaxWidth="600" HorizontalAlignment="Stretch" Padding="16,12,16,12" Visibility="Collapsed">

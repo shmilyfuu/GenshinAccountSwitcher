@@ -50,7 +50,7 @@ std::vector<Profile> LoadProfiles(fs::path const& r,std::wstring& warnings){
   try{updates::RejectReparsePath(e.path());auto j=Read(e.path());Profile p;
    p.id=S(j,L"id");p.name=S(j,L"name");p.game=S(j,L"game");p.launch=S(j,L"launch");p.args=S(j,L"arguments");p.injector=S(j,L"injector");p.frameworkName=S(j,L"frameworkName");
    if(!p.frameworkName.empty()&&!ValidName(p.frameworkName))throw std::runtime_error("invalid-framework-name");
-   p.shade=j.GetNamedBoolean(L"reshade",false);p.autoWait=j.GetNamedBoolean(L"autoWait",false);p.file=e.path();
+   p.shade=j.GetNamedBoolean(L"reshade",false);p.autoWait=j.GetNamedBoolean(L"autoWait",false);p.genshin=j.GetNamedBoolean(L"genshin",false);p.file=e.path();
    GUID guid{};if(p.id.size()!=38||FAILED(CLSIDFromString(p.id.c_str(),&guid))||!ValidName(p.name)||!SameName(e.path().stem().wstring(),p.name))throw std::runtime_error("invalid-profile");
    if(std::any_of(result.begin(),result.end(),[&](auto const& x){return SameName(x.id,p.id);}))throw std::runtime_error("duplicate-id");
    result.push_back(std::move(p));
@@ -87,12 +87,12 @@ void SaveProfile(fs::path const& r,Profile& p){
  }
  try{
  JsonObject j;Set(j,L"id",p.id);Set(j,L"name",p.name);Set(j,L"game",p.game);Set(j,L"launch",p.launch);Set(j,L"arguments",p.args);Set(j,L"injector",p.injector);Set(j,L"frameworkName",p.frameworkName);
- j.SetNamedValue(L"reshade",JsonValue::CreateBooleanValue(p.shade));j.SetNamedValue(L"autoWait",JsonValue::CreateBooleanValue(p.autoWait));Write(dst,j);
+ j.SetNamedValue(L"reshade",JsonValue::CreateBooleanValue(p.shade));j.SetNamedValue(L"autoWait",JsonValue::CreateBooleanValue(p.autoWait));j.SetNamedValue(L"genshin",JsonValue::CreateBooleanValue(p.genshin));Write(dst,j);
  if(!p.file.empty()&&!same){std::error_code ec;fs::remove(p.file,ec);if(ec){fs::remove(dst);throw std::runtime_error("rename-config");}}p.file=dst;
  }catch(...){if(moved){std::error_code ec;fs::rename(newDir,oldDir,ec);}throw;}
 }
 Preferences LoadPreferences(fs::path const& r){try{auto j=Read(Data(r)/L"settings.json");return {S(j,L"selected"),j.GetNamedBoolean(L"paneOpen",true),j.GetNamedBoolean(L"preferGitCode",false)};}catch(...){return {};}}
-void SavePreferences(fs::path const& r,Preferences const& p){JsonObject j;Set(j,L"selected",p.selected);j.SetNamedValue(L"paneOpen",JsonValue::CreateBooleanValue(p.paneOpen));j.SetNamedValue(L"preferGitCode",JsonValue::CreateBooleanValue(p.preferGitCode));Write(Data(r)/L"settings.json",j);}
+void SavePreferences(fs::path const& r,Preferences const& p){JsonObject j;try{j=Read(Data(r)/L"settings.json");}catch(...){}Set(j,L"selected",p.selected);j.SetNamedValue(L"paneOpen",JsonValue::CreateBooleanValue(p.paneOpen));j.SetNamedValue(L"preferGitCode",JsonValue::CreateBooleanValue(p.preferGitCode));Write(Data(r)/L"settings.json",j);}
 bool ConfiguredGameRunning(fs::path const& r){try{std::wstring errors;for(auto const& p:LoadProfiles(r,errors))if(TargetRunning(p.game))return true;return !errors.empty();}catch(...){return true;}}
 void Log(fs::path const& r,Profile const& p,std::wstring const& message){try{auto dir=Data(r)/L"logs";fs::create_directories(dir);std::ofstream f(dir/(p.id+L".log"),std::ios::binary|std::ios::app);SYSTEMTIME t{};GetLocalTime(&t);wchar_t stamp[64]{};swprintf_s(stamp,L"%04u-%02u-%02u %02u:%02u:%02u ",t.wYear,t.wMonth,t.wDay,t.wHour,t.wMinute,t.wSecond);f<<winrt::to_string(winrt::hstring(std::wstring(stamp)+message+L"\r\n"));}catch(...){}}
 }

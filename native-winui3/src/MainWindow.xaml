@@ -19,7 +19,7 @@
             </Grid.RowDefinitions>
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*"/>
-                <ColumnDefinition Width="1.15*"/>
+                <ColumnDefinition Width="*"/>
             </Grid.ColumnDefinitions>
             <Grid Grid.Row="0" Grid.ColumnSpan="2" Margin="0,0,0,12">
                 <Grid.ColumnDefinitions>
@@ -31,7 +31,7 @@
                     <TextBlock Text="原神账号管理"
                                Style="{StaticResource TitleTextBlockStyle}"
                                FontSize="24" />
-                    <TextBlock Text="国服 · 本地账号管理"
+                    <TextBlock x:Name="AppSubtitleText" Text="本地账号管理"
                                Style="{StaticResource CaptionTextBlockStyle}"
                                Opacity="0.62" />
                 </StackPanel>
@@ -45,8 +45,21 @@
                         FontSize="18"
                         VerticalAlignment="Top">
                     <Button.Flyout>
-                        <MenuFlyout>
+                        <MenuFlyout Placement="BottomEdgeAlignedRight" ShouldConstrainToRootBounds="True">
+                            <MenuFlyout.MenuFlyoutPresenterStyle>
+                                <Style TargetType="MenuFlyoutPresenter">
+                                    <Setter Property="Background" Value="{ThemeResource SolidBackgroundFillColorTertiaryBrush}"/>
+                                    <Setter Property="BorderBrush" Value="{ThemeResource SurfaceStrokeColorFlyoutBrush}"/>
+                                    <Setter Property="BorderThickness" Value="1"/>
+                                    <Setter Property="CornerRadius" Value="{ThemeResource OverlayCornerRadius}"/>
+                                </Style>
+                            </MenuFlyout.MenuFlyoutPresenterStyle>
                             <MenuFlyoutItem Text="刷新状态" Click="OnRefreshClick" />
+                            <MenuFlyoutItem x:Name="CheckUpdateMenuItem" Text="检查更新" IsEnabled="False" Click="OnCheckUpdateClick" />
+                            <MenuFlyoutSeparator />
+                            <MenuFlyoutItem Text="下载来源" IsEnabled="False" />
+                            <RadioMenuFlyoutItem x:Name="GitHubSourceItem" Text="GitHub" GroupName="DownloadSource" IsChecked="True" Click="OnDownloadSourceClick"/>
+                            <RadioMenuFlyoutItem x:Name="GitCodeSourceItem" Text="GitCode" GroupName="DownloadSource" Click="OnDownloadSourceClick"/>
                             <MenuFlyoutSeparator />
                             <MenuFlyoutItem x:Name="UpdateMenuItem" Text="更新所选账号登录态" Click="OnUpdateClick" />
                             <MenuFlyoutItem x:Name="RenameMenuItem" Text="重命名所选账号" Click="OnRenameClick" />
@@ -67,7 +80,7 @@
                     <RowDefinition Height="*"/>
                 </Grid.RowDefinitions>
             <StackPanel Grid.Row="0" Spacing="8" Margin="0,0,0,12">
-                <TextBlock Text="当前账号"
+                <TextBlock Text="账号区域"
                            Style="{StaticResource BodyStrongTextBlockStyle}" />
 
                 <Border Background="{ThemeResource ControlFillColorDefaultBrush}"
@@ -86,6 +99,7 @@
                                     VerticalAlignment="Center">
                             <TextBlock x:Name="CurrentAccountText"
                                        Text="正在读取…"
+                                       TextTrimming="CharacterEllipsis"
                                        Style="{StaticResource SubtitleTextBlockStyle}" />
                             <TextBlock x:Name="CurrentUidText"
                                        Text="UID —"
@@ -93,6 +107,17 @@
                                        Opacity="0.72" />
                         </StackPanel>
 
+                        <Border x:Name="CurrentAccountBadge"
+                                Grid.Column="1"
+                                Background="{ThemeResource SubtleFillColorSecondaryBrush}"
+                                CornerRadius="{ThemeResource ControlCornerRadius}"
+                                Padding="6,2"
+                                HorizontalAlignment="Right"
+                                VerticalAlignment="Center"
+                                Visibility="Collapsed">
+                            <TextBlock Text="当前账号" FontSize="11"
+                                       Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}"/>
+                        </Border>
                         <Button x:Name="AddButton"
                                 Grid.Column="1"
                                 Content="添加当前账号"
@@ -133,13 +158,29 @@
             </Grid>
 
             </Grid>
-            <ScrollViewer Grid.Row="1" Grid.Column="1" VerticalScrollBarVisibility="Auto"
-                          HorizontalScrollBarVisibility="Disabled">
-                <StackPanel Spacing="12" Padding="0,0,4,0">
-                    <TextBlock Text="游戏目录" Style="{StaticResource BodyStrongTextBlockStyle}"/>
-                    <Border Background="{ThemeResource ControlFillColorDefaultBrush}" BorderBrush="{ThemeResource ControlStrokeColorDefaultBrush}"
-                            BorderThickness="1" CornerRadius="{ThemeResource ControlCornerRadius}" Padding="12">
-                        <StackPanel Spacing="8">
+            <Grid Grid.Row="1" Grid.Column="1" RowSpacing="8">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="*"/>
+                </Grid.RowDefinitions>
+                <TextBlock Text="功能区域" Style="{StaticResource BodyStrongTextBlockStyle}"/>
+                <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto"
+                              HorizontalScrollBarVisibility="Disabled">
+                <StackPanel Spacing="12">
+                    <Expander x:Name="GameDirectoryExpander" HorizontalAlignment="Stretch"
+                              HorizontalContentAlignment="Stretch" IsExpanded="False">
+                        <Expander.Header>
+                            <Grid ColumnSpacing="8">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Text="游戏目录" Style="{StaticResource BodyStrongTextBlockStyle}" VerticalAlignment="Center"/>
+                                <TextBlock x:Name="GameDirectorySummary" Grid.Column="1" Text="正在识别"
+                                           Style="{StaticResource CaptionTextBlockStyle}" Opacity="0.72" VerticalAlignment="Center"/>
+                            </Grid>
+                        </Expander.Header>
+                        <StackPanel Spacing="8" HorizontalAlignment="Stretch">
                             <TextBox x:Name="GamePathText" IsReadOnly="True" PlaceholderText="请选择原神游戏目录"
                                      AutomationProperties.Name="原神游戏目录"/>
                             <Grid ColumnSpacing="8">
@@ -149,7 +190,7 @@
                                 <Button x:Name="GamePathBrowseButton" Grid.Column="1" Content="浏览…" Click="OnSelectGamePathClick"/>
                             </Grid>
                         </StackPanel>
-                    </Border>
+                    </Expander>
                     <TextBlock Text="帧率解锁" Style="{StaticResource BodyStrongTextBlockStyle}"/>
                     <Border Background="{ThemeResource ControlFillColorDefaultBrush}" BorderBrush="{ThemeResource ControlStrokeColorDefaultBrush}"
                             BorderThickness="1" CornerRadius="{ThemeResource ControlCornerRadius}" Padding="12">
@@ -235,32 +276,53 @@
                                    Opacity="0.62" />
                     </Grid>
                 </Grid>
-                    <Border Height="1" Background="{ThemeResource ControlStrokeColorDefaultBrush}" Opacity="0.65"/>
-                    <Grid ColumnSpacing="8">
-                        <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                        <StackPanel Spacing="2">
-                            <TextBlock Style="{StaticResource CaptionTextBlockStyle}"><Run Text="来源："/><Hyperlink NavigateUri="https://github.com/34736384/genshin-fps-unlock">genshin-fps-unlock</Hyperlink></TextBlock>
-                            <TextBlock Text="基于上游源码构建，适配本管理器的后台运行模式。" TextWrapping="Wrap" Style="{StaticResource CaptionTextBlockStyle}" Opacity="0.72"/>
-                            <TextBlock x:Name="FpsComponentText" Text="正在检测组件…" TextWrapping="Wrap" Style="{StaticResource CaptionTextBlockStyle}" Opacity="0.72"/>
+                    <Expander Header="组件详情" IsExpanded="False" HorizontalAlignment="Stretch"
+                              HorizontalContentAlignment="Stretch">
+                        <StackPanel Spacing="8" HorizontalAlignment="Stretch">
+                            <StackPanel Spacing="2">
+                                <TextBlock Style="{StaticResource CaptionTextBlockStyle}"><Run Text="来源："/><Hyperlink NavigateUri="https://github.com/34736384/genshin-fps-unlock">genshin-fps-unlock</Hyperlink></TextBlock>
+                                <TextBlock Text="基于上游源码构建，适配本管理器的后台运行模式。" TextWrapping="Wrap" Style="{StaticResource CaptionTextBlockStyle}" Opacity="0.72"/>
+                            </StackPanel>
+                            <Grid ColumnSpacing="8">
+                                <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                <TextBlock x:Name="FpsComponentText" Text="正在检测组件…" TextWrapping="Wrap"
+                                           Style="{StaticResource CaptionTextBlockStyle}" Opacity="0.72" VerticalAlignment="Center"/>
+                                <Button x:Name="FpsDownloadButton" Grid.Column="1" Content="下载" Tag="FPS" Click="OnComponentDownloadClick" HorizontalAlignment="Right"/>
+                            </Grid>
                         </StackPanel>
-                        <Button x:Name="FpsDownloadButton" Grid.Column="1" Content="下载" Tag="FPS" Click="OnComponentDownloadClick" VerticalAlignment="Center"/>
-                    </Grid>
+                    </Expander>
                 </StackPanel>
                     </Border>
                     <TextBlock Text="ReShade" Style="{StaticResource BodyStrongTextBlockStyle}"/>
                     <Border Background="{ThemeResource ControlFillColorDefaultBrush}" BorderBrush="{ThemeResource ControlStrokeColorDefaultBrush}"
                             BorderThickness="1" CornerRadius="{ThemeResource ControlCornerRadius}" Padding="12">
-                        <StackPanel Spacing="12">
+                        <StackPanel Spacing="8">
                             <Grid ColumnSpacing="8">
                                 <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                                <TextBlock Text="本地 ReShade 注入" VerticalAlignment="Center"/>
-                                <ToggleSwitch x:Name="ReShadeToggle" Grid.Column="1" IsOn="False" IsEnabled="False"
-                                              OnContent="{x:Null}" OffContent="{x:Null}" Width="44" MinWidth="0" Padding="0"
-                                              HorizontalAlignment="Right" Toggled="OnReShadeToggleChanged"
-                                              AutomationProperties.Name="本地 ReShade 注入"/>
+                                <TextBlock Text="DLSS5 NR (Reshade)" VerticalAlignment="Center"/>
+                                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right" VerticalAlignment="Center">
+                                    <TextBlock x:Name="ReShadeToggleStateText" Text="已关闭" Style="{StaticResource CaptionTextBlockStyle}" VerticalAlignment="Center" Opacity="0.72"/>
+                                    <ToggleSwitch x:Name="ReShadeToggle" IsOn="False" IsEnabled="False" OnContent="{x:Null}" OffContent="{x:Null}"
+                                                  Width="44" MinWidth="0" Padding="0" HorizontalAlignment="Right" HorizontalContentAlignment="Right"
+                                                  VerticalAlignment="Center" Toggled="OnReShadeToggleChanged" AutomationProperties.Name="DLSS5 NR (Reshade)"/>
+                                </StackPanel>
                             </Grid>
-                            <TextBlock x:Name="ReShadeVersionText" Text="OpenHoYoShade · 框架未安装"
-                                       Style="{StaticResource CaptionTextBlockStyle}" Opacity="0.72" TextWrapping="Wrap"/>
+                            <Grid ColumnSpacing="8">
+                                <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                <TextBlock Text="后台自动注入" VerticalAlignment="Center"/>
+                                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right" VerticalAlignment="Center">
+                                    <TextBlock x:Name="ReShadeAutoWaitStateText" Text="已关闭" Style="{StaticResource CaptionTextBlockStyle}" VerticalAlignment="Center" Opacity="0.72"/>
+                                    <ToggleSwitch x:Name="ReShadeAutoWaitToggle" IsOn="False" IsEnabled="False" OnContent="{x:Null}" OffContent="{x:Null}"
+                                                  Width="44" MinWidth="0" Padding="0" HorizontalAlignment="Right" HorizontalContentAlignment="Right"
+                                                  VerticalAlignment="Center" Toggled="OnReShadeAutoWaitChanged" AutomationProperties.Name="后台自动注入"/>
+                                </StackPanel>
+                            </Grid>
+                            <Expander Header="组件详情" IsExpanded="False" HorizontalAlignment="Stretch"
+                                      HorizontalContentAlignment="Stretch">
+                                <StackPanel Spacing="8" HorizontalAlignment="Stretch">
+                                    <TextBlock x:Name="ReShadeVersionText" Text="OpenHoYoShade · 框架未安装"
+                                               Style="{StaticResource CaptionTextBlockStyle}" Opacity="0.72" TextWrapping="Wrap"/>
+                                    <TextBlock x:Name="ReShadeLatestText" Text="正在检查版本…" Style="{StaticResource CaptionTextBlockStyle}" Opacity="0.72" TextWrapping="Wrap"/>
                             <Button x:Name="ReShadeManageButton" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center">
                                 <StackPanel Orientation="Horizontal" Spacing="8">
                                     <FontIcon Glyph="&#xE8B7;" FontSize="16"/>
@@ -278,40 +340,45 @@
                                     </MenuFlyout>
                                 </Button.Flyout>
                             </Button>
-                            <Border Height="1" Background="{ThemeResource ControlStrokeColorDefaultBrush}" Opacity="0.65"/>
-                            <Grid ColumnSpacing="8">
-                                <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                                <StackPanel Spacing="2">
-                                    <TextBlock Style="{StaticResource CaptionTextBlockStyle}"><Run Text="来源："/><Hyperlink NavigateUri="https://github.com/DuolaD/HoYoShade">OpenHoYoShade</Hyperlink></TextBlock>
-                                    <TextBlock Text="基于 OpenHoYoShade 框架集成，独立管理 ReShade 资源。" TextWrapping="Wrap" Style="{StaticResource CaptionTextBlockStyle}" Opacity="0.72"/>
+                                    <StackPanel Spacing="2">
+                                        <TextBlock Style="{StaticResource CaptionTextBlockStyle}"><Run Text="来源："/><Hyperlink NavigateUri="https://github.com/DuolaD/HoYoShade">OpenHoYoShade</Hyperlink></TextBlock>
+                                        <TextBlock Text="基于 OpenHoYoShade 框架集成，独立管理 ReShade 资源。" TextWrapping="Wrap" Style="{StaticResource CaptionTextBlockStyle}" Opacity="0.72"/>
+                                    </StackPanel>
+                                    <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right">
+                                        <Button x:Name="ReShadeDownloadButton" Content="下载" Tag="ReShade" Click="OnComponentDownloadClick"/>
+                                        <Button x:Name="ReShadeUpdateButton" Content="更新" IsEnabled="False" Style="{StaticResource AccentButtonStyle}" Click="OnReShadeUpdateClick"/>
+                                    </StackPanel>
                                 </StackPanel>
-                                <Button x:Name="ReShadeDownloadButton" Grid.Column="1" Content="下载" Tag="ReShade" Click="OnComponentDownloadClick" VerticalAlignment="Center"/>
-                            </Grid>
+                            </Expander>
                         </StackPanel>
                     </Border>
-                    <StackPanel x:Name="ComponentProgress" Spacing="4" Visibility="Collapsed">
-                        <ProgressBar IsIndeterminate="True"/>
-                        <TextBlock x:Name="ComponentProgressText" Style="{StaticResource CaptionTextBlockStyle}" TextWrapping="Wrap"/>
-                    </StackPanel>
                 </StackPanel>
-            </ScrollViewer>
+                </ScrollViewer>
+            </Grid>
             <Button x:Name="SwitchButton" Grid.Row="2" Content="切换账号" Margin="0,12,0,0"
                     Style="{StaticResource AccentButtonStyle}" HorizontalAlignment="Stretch" Click="OnSwitchClick"/>
             <Button x:Name="SwitchLaunchButton" Grid.Row="2" Grid.Column="1" Content="启动游戏" Margin="0,12,0,0"
                     HorizontalAlignment="Stretch" Click="OnSwitchLaunchClick"/>
-            <TextBlock x:Name="StatusText"
-                       Grid.Row="3"
-                       Grid.ColumnSpan="2"
-                       Margin="0,10,0,0"
-                       MinHeight="16"
-                       Text="游戏未运行"
-                       FontSize="11"
-                       MaxLines="2"
-                       Style="{StaticResource CaptionTextBlockStyle}"
-                       Opacity="0.70"
-                       VerticalAlignment="Center"
-                       TextWrapping="Wrap"
-                       Visibility="Visible" />
+            <Grid Grid.Row="3" Grid.ColumnSpan="2" Height="36" Margin="0,10,0,0">
+                <TextBlock x:Name="StatusText"
+                           MinHeight="16" Text="游戏未运行" FontSize="11" MaxLines="2"
+                           Style="{StaticResource CaptionTextBlockStyle}" Opacity="0.70"
+                           VerticalAlignment="Center" TextWrapping="Wrap" Visibility="Visible"/>
+                <Grid x:Name="ComponentProgress" Visibility="Collapsed"
+                      Background="{ThemeResource ApplicationPageBackgroundThemeBrush}"
+                      >
+                    <Grid ColumnSpacing="10">
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                        <StackPanel Spacing="4" VerticalAlignment="Center">
+                        <TextBlock x:Name="ComponentProgressText"
+                                   Style="{StaticResource CaptionTextBlockStyle}"
+                                   TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"/>
+                        <ProgressBar x:Name="ComponentProgressBar" Minimum="0" Maximum="100" IsIndeterminate="True"/>
+                        </StackPanel>
+                        <Button x:Name="CancelDownloadButton" Grid.Column="1" Content="取消" Padding="10,4" VerticalAlignment="Center" Visibility="Collapsed" Click="OnCancelDownloadClick"/>
+                    </Grid>
+                </Grid>
+            </Grid>
 
             <TextBlock x:Name="CredentialStateText"
                        Grid.Row="0"

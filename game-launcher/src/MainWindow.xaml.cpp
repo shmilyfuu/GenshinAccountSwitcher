@@ -52,9 +52,10 @@ void MainWindow::OnLoaded(IInspectable const&,RoutedEventArgs const&){
     try{
         root=gas::Root();gas::updates::CleanupFinishedUpdates(root);prefs=gas::LoadPreferences(root);
         std::wstring warnings;for(auto& p:gas::LoadProfiles(root,warnings)){if(p.frameworkName.empty()&&!gas::TargetRunning(p.game))try{auto migrated=p;gas::SaveProfile(root,migrated);p=std::move(migrated);if(p.shade&&shade::missing(gas::Injector(root,p).parent_path()).empty())try{gas::Log(root,p,gas::PrepareIni(root,p));}catch(...){gas::Log(root,p,L"ReShade.ini 检查失败："+Error());}}catch(...){warnings+=p.name+L" 框架目录迁移失败；";}AddSession(std::move(p));}
+        InitializeAccounts();
         Navigation().IsPaneOpen(prefs.paneOpen);DownloadSource().SelectedIndex(prefs.preferGitCode?1:0);AppVersion().Text(gas::kAppVersion);
         Navigation().ItemInvoked([this](auto const&,NavigationViewItemInvokedEventArgs const& e){
-            if(syncing||closing||dialogOpen||installing)return;
+            if(syncing||closing||dialogOpen||installing||m_operationBusy)return;
             SaveArguments();
             if(e.IsSettingsInvoked()){ShowSettings();return;}
             auto item=e.InvokedItemContainer().try_as<NavigationViewItem>();
@@ -73,7 +74,7 @@ void MainWindow::OnLoaded(IInspectable const&,RoutedEventArgs const&){
         timer.Tick([this](auto const&,auto const&){Tick();});timer.Start();
         updateTimer=queue.CreateTimer();updateTimer.Interval(std::chrono::hours(1));updateTimer.IsRepeating(true);
         updateTimer.Tick([this](auto const&,auto const&){CheckAsync(false);});updateTimer.Start();
-        AppWindow().Closing([this](auto const&,auto const& e){if(installing&&!handoff){e.Cancel(true);return;}closing=true;if(control&&control->CanCancel())control->Cancel();if(timer)timer.Stop();if(updateTimer)updateTimer.Stop();for(auto& s:sessions)s->stop();});
+        AppWindow().Closing([this](auto const&,auto const& e){if(installing&&!handoff){e.Cancel(true);return;}closing=true;m_appExiting=true;CloseFpsWorkerHandle();if(control&&control->CanCancel())control->Cancel();if(timer)timer.Stop();if(updateTimer)updateTimer.Stop();for(auto& s:sessions)s->stop();});
         if(!warnings.empty())SetProgress(warnings,-1);
         CheckAsync(false);
     }catch(...){syncing=false;SetProgress(L"加载配置失败："+Error(),-1);}
@@ -115,9 +116,9 @@ void MainWindow::Select(gas::Session* s){
         for(auto const& v:Navigation().MenuItems())if(auto item=v.try_as<NavigationViewItem>();item&&unbox_value_or<hstring>(item.Tag(),hstring{})==H(s->profile.id)){Navigation().SelectedItem(item);break;}
         RefreshFields();
     }else{prefs.selected.clear();Navigation().SelectedItem(nullptr);}
-    syncing=false;StorePrefs();RefreshState();
+    syncing=false;StorePrefs();RefreshAccountLayout();RefreshState();
 }
-void MainWindow::ShowSettings(){current=nullptr;EmptyPage().Visibility(Visibility::Collapsed);ProfilePage().Visibility(Visibility::Collapsed);SettingsPage().Visibility(Visibility::Visible);}
+void MainWindow::ShowSettings(){current=nullptr;RefreshAccountLayout();EmptyPage().Visibility(Visibility::Collapsed);ProfilePage().Visibility(Visibility::Collapsed);SettingsPage().Visibility(Visibility::Visible);}
 void MainWindow::RefreshFields(){
     if(!current)return;bool before=syncing;syncing=true;auto const& p=current->profile;
     ProfileTitle().Text(H(p.name));GamePath().Text(H(p.game));LaunchPath().Text(H(p.launch));Arguments().Text(H(p.args));
@@ -139,6 +140,7 @@ void MainWindow::RefreshState(){
     StartButton().IsEnabled(!installing&&!dialogOpen&&s.stage!=gas::Stage::Running);
     StartButton().Content(box_value(s.stage==gas::Stage::Running?L"游戏运行中":s.stage==gas::Stage::Ready||s.stage==gas::Stage::Game?L"取消等待":L"启动游戏"));
     StatusText().Text(H(s.status));
+    UpdateButtonStates();
 }
 bool MainWindow::Save(gas::Profile p){
     if(!current)return false;
@@ -147,14 +149,22 @@ bool MainWindow::Save(gas::Profile p){
 }
 void MainWindow::SaveArguments(){if(!syncing&&current&&!current->busy()&&!installing&&W(Arguments().Text())!=current->profile.args){auto p=current->profile;p.args=W(Arguments().Text());Save(std::move(p));}}
 void MainWindow::OnArgumentsLostFocus(IInspectable const&,RoutedEventArgs const&){SaveArguments();}
-void MainWindow::OnGameBrowse(IInspectable const&,RoutedEventArgs const&){if(!current||current->busy())return;auto path=Browse();if(path.empty())return;auto p=current->profile;if(!gas::SameName(fs::path(p.game).stem().wstring(),fs::path(path).stem().wstring()))p.frameworkName.clear();p.game=path;if(Save(std::move(p)))RebuildNav();}
+void MainWindow::OnGameBrowse(IInspectable const&,RoutedEventArgs const&){if(!current||current->busy())return;auto path=Browse();if(path.empty())return;if(IsGenshin(current)&&!gas::SameName(fs::path(path).filename().wstring(),L"YuanShen.exe")){current->status=L"请选择 YuanShen.exe";RefreshState();return;}auto p=current->profile;if(!gas::SameName(fs::path(p.game).stem().wstring(),fs::path(path).stem().wstring()))p.frameworkName.clear();p.game=path;if(Save(std::move(p))){RebuildNav();RefreshAccountLayout();}}
 void MainWindow::OnLaunchBrowse(IInspectable const&,RoutedEventArgs const&){if(!current||current->busy())return;auto path=Browse();if(path.empty())return;auto p=current->profile;p.launch=path;Save(std::move(p));}
 void MainWindow::OnLaunchClear(IInspectable const&,RoutedEventArgs const&){if(current&&!current->busy()){auto p=current->profile;p.launch.clear();Save(std::move(p));}}
 void MainWindow::OnInjectorBrowse(IInspectable const&,RoutedEventArgs const&){if(!current||current->busy())return;auto path=Browse();if(path.empty())return;if(!gas::SameName(fs::path(path).filename().wstring(),L"inject.exe")){current->status=L"请选择 OpenHoYoShade 的 inject.exe";RefreshState();return;}auto p=current->profile;p.injector=path;Save(std::move(p));}
 void MainWindow::OnUseLocal(IInspectable const&,RoutedEventArgs const&){if(current&&!current->busy()){auto p=current->profile;p.injector.clear();Save(std::move(p));}}
 void MainWindow::OnShadeToggled(IInspectable const&,RoutedEventArgs const&){if(!syncing&&current&&!current->busy()){auto p=current->profile;p.shade=ShadeEnabled().IsOn();Save(std::move(p));}}
 void MainWindow::OnWaitToggled(IInspectable const&,RoutedEventArgs const&){if(!syncing&&current){auto p=current->profile;p.autoWait=AutoWait().IsOn();Save(std::move(p));}}
-void MainWindow::OnStartClick(IInspectable const&,RoutedEventArgs const&){if(!current||installing)return;SaveArguments();current->begin();RefreshState();}
+void MainWindow::OnStartClick(IInspectable const&,RoutedEventArgs const&){
+    if(!current||installing||dialogOpen||m_operationBusy)return;
+    SaveArguments();
+    if(IsGenshin(current)&&(current->stage==gas::Stage::Idle||current->stage==gas::Stage::Armed)){
+        if(IsInteractionBlocked())return;
+        if(m_selectedIndex>=0&&m_selectedIndex!=m_currentState.accountIndex){SwitchSelectedAsync(true);return;}
+    }
+    current->begin();RefreshState();
+}
 void MainWindow::OnLogsClick(IInspectable const&,RoutedEventArgs const&){if(current){auto p=gas::Data(root)/L"logs"/(current->profile.id+L".log");gas::Log(root,current->profile,L"查看日志");Open(p);}}
 void MainWindow::OnDataClick(IInspectable const&,RoutedEventArgs const&){Open(gas::Data(root));}
 void MainWindow::OnResourceClick(IInspectable const& sender,RoutedEventArgs const&){if(current){auto tag=unbox_value_or<hstring>(sender.as<MenuFlyoutItem>().Tag(),hstring{});Open(gas::Injector(root,current->profile).parent_path()/W(tag));}}
@@ -190,7 +200,7 @@ fire_and_forget MainWindow::EditAsync(bool rename){
     RefreshState();if(!error.empty())co_await Dialog(L"保存失败",error);
 }
 fire_and_forget MainWindow::DeleteAsync(){
-    auto self=get_strong();if(!current||current->busy()||installing||dialogOpen)co_return;
+    auto self=get_strong();if(!current||current->busy()||installing||dialogOpen||IsGenshin(current))co_return;
     auto target=current;auto id=target->profile.id;if(!(co_await Dialog(L"删除配置",L"删除 "+target->profile.name+L" 的配置文件？",L"删除")))co_return;
     if(closing||target->busy())co_return;std::wstring error;
     try{
@@ -205,9 +215,11 @@ void MainWindow::Tick(){
         if(dialogOpen&&s->stage==gas::Stage::Idle)continue;
         try{s->tick();}catch(...){s->stop();s->status=L"运行状态异常："+Error();}
     }
+    AccountTick();
     RefreshState();
 }
 bool MainWindow::RunningOrLaunching()const{
+    if(m_core.IsGameRunning()||m_operationBusy||m_settlementRunning)return true;
     for(auto const& s:sessions)if(s->stage==gas::Stage::Running||s->stage==gas::Stage::Game||gas::TargetRunning(s->profile.game))return true;
     return false;
 }
@@ -226,7 +238,7 @@ fire_and_forget MainWindow::CheckAsync(bool manual){
     checking=true;auto c=std::make_shared<gas::updates::DownloadControl>();control=c;SetProgress(L"正在检查更新…",-1);RefreshState();
     auto report=Reporter(c);bool mirror=prefs.preferGitCode;std::optional<gas::updates::Package> app,shadePkg;std::wstring appError,shadeError;
     apartment_context ui;co_await resume_background();
-    try{app=gas::updates::FindPackage(gas::updates::Kind::Manager,{},false,report,mirror,c.get());}catch(...){appError=Error();}
+    appError=L"合并测试版本使用独立测试包更新";
     if(!c->Cancelled())try{shadePkg=gas::updates::FindPackage(gas::updates::Kind::Shade,{},false,report,mirror,c.get());}catch(...){shadeError=Error();}
     co_await ui;checking=false;FinishProgress();if(closing||c->Cancelled())co_return;
     if(shadePkg)latestShade=shadePkg;

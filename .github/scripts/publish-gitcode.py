@@ -15,8 +15,9 @@ API = f"https://api.gitcode.com/api/v5/repos/{OWNER}/{REPO}"
 VERSION = os.environ.get("VERSION","")
 if not re.fullmatch(r"v\d+\.\d+\.\d+(?:-test\.\d+)?",VERSION):
     raise SystemExit("Invalid VERSION")
-TAG = "game-launcher-"+VERSION
-NAMES = ("GameLauncher-Windows-x64.zip","GameLauncher-Windows-x64.zip.sha256")
+TAG = "genshin-account-switcher-"+VERSION
+NAMES = ("GenshinAccountSwitcher-Windows-x64.zip","GenshinAccountSwitcher-Windows-x64.zip.sha256",
+         "fps-worker.zip","fps-worker.zip.sha256")
 EXPECTED = {}
 
 def api(method, path="", *, params=None, data=None, allowed=(200,)):
@@ -75,14 +76,14 @@ def main():
     for n in NAMES:
         EXPECTED[n]=sha(root/n)
         print(f"Verified local payload: {n}",flush=True)
-    for n in (NAMES[0],):
+    for n in (NAMES[0],NAMES[2]):
         expected=(root/(n+".sha256")).read_text(encoding="utf-8-sig").split()[0].lower()
         if expected!=sha(root/n):
             raise RuntimeError(f"Source checksum sidecar mismatch: {n}")
     release=api("GET",f"/releases/tags/{TAG}",allowed=(200,404))
     if not isinstance(release,dict) or not release.get("tag_name"):
-        release=api("POST","/releases",data={"tag_name":TAG,"name":f"游戏启动管理器 {VERSION}",
-                     "body":f"Windows x64 发行包及 SHA-256 校验文件。源码与原始发行版：https://github.com/shmilyfuu/GenshinAccountSwitcher/releases/tag/{TAG}",
+        release=api("POST","/releases",data={"tag_name":TAG,"name":f"原神账号管理器 {VERSION}",
+                     "body":f"Windows x64 发行包及 SHA-256 校验文件。源码与原始发行版：https://github.com/shmilyfuu/GenshinAccountSwitcher/releases/tag/{VERSION}",
                      "target_commitish":repo.get("default_branch") or "main","release_status":"pre" if "-test." in VERSION else "latest"},allowed=(200,201))
     print(f"Release ready: {TAG}",flush=True)
     existing={a.get("name") for a in release.get("assets",[])}
@@ -114,7 +115,7 @@ def main():
                 print(f"Route {index} {n}: {e}",flush=True)
         if not verified:
             raise RuntimeError(f"No verified anonymous download route: {n}")
-    update_manifest(api,repo,"game-launcher",TAG,"-test." in VERSION,root,EXPECTED)
+    update_manifest(api,repo,"genshin-account-switcher",TAG,"-test." in VERSION,root,EXPECTED)
     print(f"GitCode release and manifest attachment verified: {TAG}",flush=True)
 
 if __name__=="__main__":

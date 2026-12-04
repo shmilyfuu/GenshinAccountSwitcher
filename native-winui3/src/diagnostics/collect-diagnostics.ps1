@@ -1,8 +1,10 @@
 $ErrorActionPreference = 'Stop'
-$base = $PSScriptRoot
+$base = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
+$diagnostics = Join-Path $base "data\diagnostics"
+New-Item -ItemType Directory -Path $diagnostics -Force | Out-Null
 $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
 $tempDir = Join-Path $env:TEMP ("GenshinAccountSwitcher-Diagnostic-" + $stamp)
-$zipPath = Join-Path $base ("GenshinAccountSwitcher-Diagnostic-" + $stamp + ".zip")
+ $zipPath = Join-Path $diagnostics ("GenshinAccountSwitcher-Diagnostic-" + $stamp + ".zip")
 
 try {
     New-Item -ItemType Directory -Path $tempDir -Force | Out-Null

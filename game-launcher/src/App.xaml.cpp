@@ -27,7 +27,7 @@ namespace winrt::GameLauncher::implementation
         HWND hwnd{};m_window.as<::IWindowNative>()->get_WindowHandle(&hwnd);
         BOOL dark=TRUE;DwmSetWindowAttribute(hwnd,DWMWA_USE_IMMERSIVE_DARK_MODE,&dark,sizeof(dark));
         const auto dpi=GetDpiForWindow(hwnd);
-        m_window.AppWindow().Resize({MulDiv(720,dpi,96),MulDiv(740,dpi,96)});
+        m_window.AppWindow().Resize({MulDiv(1000,dpi,96),MulDiv(720,dpi,96)});
         auto instanceHandle=GetModuleHandleW(nullptr);
         auto smallIcon=reinterpret_cast<HICON>(LoadImageW(instanceHandle,MAKEINTRESOURCEW(IDI_APP_ICON),IMAGE_ICON,
             GetSystemMetricsForDpi(SM_CXSMICON,dpi),GetSystemMetricsForDpi(SM_CYSMICON,dpi),LR_DEFAULTCOLOR|LR_SHARED));

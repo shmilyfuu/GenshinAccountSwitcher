@@ -91,6 +91,7 @@
     <ClInclude Include="pch.h" />
     <ClInclude Include="StartupDiagnostics.h" />
     <ClInclude Include="NativeCore.h" />
+    <ClInclude Include="UpdateSupport.h" />
     <ClInclude Include="resource.h" />
     <ClInclude Include="App.xaml.h"><DependentUpon>App.xaml</DependentUpon></ClInclude>
     <ClInclude Include="MainWindow.xaml.h"><DependentUpon>MainWindow.xaml</DependentUpon></ClInclude>
@@ -102,6 +103,7 @@
   <ItemGroup>
     <ClCompile Include="pch.cpp"><PrecompiledHeader>Create</PrecompiledHeader></ClCompile>
     <ClCompile Include="NativeCore.cpp" />
+    <ClCompile Include="UpdateSupport.cpp" />
     <ClCompile Include="StartupDiagnostics.cpp" />
     <ClCompile Include="FpsIntegration.cpp" />
     <ClCompile Include="WindowEnhancements.cpp" />

@@ -25,25 +25,21 @@ namespace winrt::GenshinAccountSwitcher::implementation
         void OnRestoreClick(IInspectable const&, Microsoft::UI::Xaml::RoutedEventArgs const&);
         void OnSelectGamePathClick(IInspectable const&, Microsoft::UI::Xaml::RoutedEventArgs const&);
         void OnReShadeToggleChanged(IInspectable const&, Microsoft::UI::Xaml::RoutedEventArgs const&);
+        void OnReShadeAutoWaitChanged(IInspectable const&, Microsoft::UI::Xaml::RoutedEventArgs const&);
         void OnOpenReShadeDirectoryClick(IInspectable const&, Microsoft::UI::Xaml::RoutedEventArgs const&);
         void OnComponentDownloadClick(IInspectable const&, Microsoft::UI::Xaml::RoutedEventArgs const&);
+        void OnCheckUpdateClick(IInspectable const&, Microsoft::UI::Xaml::RoutedEventArgs const&);
+        void OnDownloadSourceClick(IInspectable const&, Microsoft::UI::Xaml::RoutedEventArgs const&);
+        void OnCancelDownloadClick(IInspectable const&, Microsoft::UI::Xaml::RoutedEventArgs const&);
+        void OnReShadeUpdateClick(IInspectable const&, Microsoft::UI::Xaml::RoutedEventArgs const&);
         void OnOpenDataDirectoryClick(IInspectable const&, Microsoft::UI::Xaml::RoutedEventArgs const&);
         void OnOpenLogClick(IInspectable const&, Microsoft::UI::Xaml::RoutedEventArgs const&);
 
     private:
-        struct AccountVisual
-        {
-            Microsoft::UI::Xaml::Controls::ListViewItem item{ nullptr };
-            Microsoft::UI::Xaml::Controls::Border card{ nullptr };
-            Microsoft::UI::Xaml::Controls::Border badge{ nullptr };
-            Microsoft::UI::Xaml::Controls::TextBlock badgeText{ nullptr };
-        };
-
         gas::AppCore m_core;
         gas::CurrentState m_currentState;
         gas::RegistrySnapshot m_lastRenderedSnapshot{};
         bool m_haveRenderedSnapshot{ false };
-        std::vector<AccountVisual> m_visuals;
         int m_selectedIndex{ -1 };
         bool m_initialized{ false };
         bool m_firstActivation{ true };
@@ -61,9 +57,28 @@ namespace winrt::GenshinAccountSwitcher::implementation
         bool m_fpsEnabled{ false };
         bool m_refreshingReShade{ false };
         bool m_localReShadeInstalled{ false };
+        bool m_reShadeAutoWait{ false };
+        bool m_reShadeEnabled{ false };
+        bool m_reShadeStarting{ false };
+        bool m_reShadeRetryBlocked{ false };
+        bool m_reShadeSawGame{ false };
+        winrt::handle m_reShadeProcess;
+        winrt::handle m_reShadeJob;
+        std::wstring m_reShadeError;
+        Microsoft::UI::Dispatching::DispatcherQueueTimer m_reShadeTimer{ nullptr };
         bool m_fpsComponentInstalled{ false };
+        bool m_updateChecking{ false };
+        bool m_preferGitCode{ false };
+        std::shared_ptr<gas::updates::DownloadControl> m_downloadControl;
+        ULONGLONG m_nextCleanup{ 0 };
+        bool m_componentsChecked{ false };
+        std::wstring m_fpsIntegrityIssue, m_shadeIntegrityIssue;
+        std::optional<gas::updates::Package> m_managerLatest, m_shadeLatest;
+        std::wstring m_lastOfferedManager;
+        Microsoft::UI::Dispatching::DispatcherQueueTimer m_updateTimer{ nullptr };
         int m_fpsTarget{ 120 };
         bool m_fpsWorkerLaunchFailed{ false };
+        bool m_fpsRestartPending{ false };
         bool m_fpsConfigWriteFailed{ false };
         std::wstring m_fpsStatus;
         HANDLE m_fpsWorkerProcess{ nullptr };
@@ -100,14 +115,24 @@ namespace winrt::GenshinAccountSwitcher::implementation
         void RefreshUi(bool rebuildAccounts = true, bool showRefreshStatus = false);
         gas::CurrentState ClassifyProbe(gas::CurrentProbe const& probe, bool gameRunning);
         void RebuildAccounts();
-        AccountVisual BuildAccountVisual(int index);
-        void UpdateAccountVisuals();
+        Microsoft::UI::Xaml::Controls::ListViewItem BuildAccountItem(int index);
         void UpdateButtonStates();
         bool IsInteractionBlocked() const;
         winrt::fire_and_forget LaunchGameFromUi();
         winrt::Windows::Foundation::IAsyncOperation<bool> LaunchConfiguredGameAsync();
-        winrt::fire_and_forget InstallComponentAsync(bool fps);
+        winrt::fire_and_forget InstallComponentAsync(bool fps, bool update = false);
+        winrt::fire_and_forget CheckUpdatesAsync(bool manual);
+        winrt::fire_and_forget UpdateManagerAsync(gas::updates::Package package);
+        void SetComponentProgress(std::wstring const& status, double fraction);
+        bool ShadeUpdateAvailable() const;
+        bool ManagerUpdateAvailable() const;
         void RefreshLaunchSettingsUi();
+        void DisableUnavailableFps();
+        void DisableUnavailableReShade();
+        winrt::Windows::Foundation::IAsyncOperation<bool> EnsureReShadeReadyAsync();
+        winrt::fire_and_forget ArmReShadeAsync();
+        void OnReShadeTick(Microsoft::UI::Dispatching::DispatcherQueueTimer const&, IInspectable const&);
+        void StopReShadeWait() noexcept;
         void InitializeFpsControls();
         void SaveFpsSettings();
         void UpdateFpsInputs();

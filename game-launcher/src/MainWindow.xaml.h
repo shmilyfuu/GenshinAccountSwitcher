@@ -1,6 +1,7 @@
 #pragma once
 #include "MainWindow.g.h"
 #include "LauncherCore.h"
+#include "NativeCore.h"
 #include "Session.h"
 #include "UpdateSupport.h"
 namespace winrt::GameLauncher::implementation {
@@ -26,7 +27,65 @@ struct MainWindow:MainWindowT<MainWindow>{
     void OnSourceChanged(IInspectable const&,Microsoft::UI::Xaml::Controls::SelectionChangedEventArgs const&);
     void OnDataClick(IInspectable const&,Microsoft::UI::Xaml::RoutedEventArgs const&);
     void OnCancelClick(IInspectable const&,Microsoft::UI::Xaml::RoutedEventArgs const&);
+    void OnAccountAddClick(IInspectable const&,Microsoft::UI::Xaml::RoutedEventArgs const&);
+    void OnAccountUpdateClick(IInspectable const&,Microsoft::UI::Xaml::RoutedEventArgs const&);
+    void OnAccountRenameClick(IInspectable const&,Microsoft::UI::Xaml::RoutedEventArgs const&);
+    void OnAccountDeleteClick(IInspectable const&,Microsoft::UI::Xaml::RoutedEventArgs const&);
+    void OnAccountSwitchClick(IInspectable const&,Microsoft::UI::Xaml::RoutedEventArgs const&);
+    void OnAccountRestoreClick(IInspectable const&,Microsoft::UI::Xaml::RoutedEventArgs const&);
+    void OnAccountRefreshClick(IInspectable const&,Microsoft::UI::Xaml::RoutedEventArgs const&);
+    void OnAccountSelectionChanged(IInspectable const&,Microsoft::UI::Xaml::Controls::SelectionChangedEventArgs const&);
+    void OnFpsRepairClick(IInspectable const&,Microsoft::UI::Xaml::RoutedEventArgs const&);
+    void OnFpsToggleChanged(IInspectable const&,Microsoft::UI::Xaml::RoutedEventArgs const&);
+    void OnFpsNumberChanged(IInspectable const&,Microsoft::UI::Xaml::Controls::NumberBoxValueChangedEventArgs const&);
+    void OnFpsSliderChanged(IInspectable const&,Microsoft::UI::Xaml::Controls::Primitives::RangeBaseValueChangedEventArgs const&);
 private:
+    gas::AppCore m_core;
+    gas::CurrentState m_currentState;
+    gas::RegistrySnapshot m_lastRenderedSnapshot{};
+    bool m_haveRenderedSnapshot{},m_initialized{},m_rebuildingAccounts{},m_settlementRunning{},m_settlementFailed{},m_operationBusy{},m_gameWasRunning{};
+    int m_selectedIndex{-1};
+    ULONGLONG m_accountNextProbe{};
+    bool m_fpsControlsReady{},m_syncingFpsControls{},m_fpsEnabled{},m_fpsComponentInstalled{},m_componentsChecked{},m_appExiting{},m_fpsRestartPending{},m_fpsConfigWriteFailed{},m_fpsWorkerLaunchFailed{};
+    int m_fpsTarget{120};
+    HANDLE m_fpsWorkerProcess{};
+    std::filesystem::path m_fpsConfigPath,m_fpsStatusPath;
+    bool IsGenshin(gas::Session const*) const;
+    void InitializeAccounts();
+    void AccountTick();
+    void RefreshAccountLayout();
+    void RefreshUi(bool rebuildAccounts=true,bool showRefreshStatus=false);
+    gas::CurrentState ClassifyProbe(gas::CurrentProbe const&,bool);
+    static bool IdentitySnapshotEquals(gas::RegistrySnapshot const&,gas::RegistrySnapshot const&) noexcept;
+    Microsoft::UI::Xaml::Controls::ListViewItem BuildAccountItem(int);
+    void RebuildAccounts();
+    void UpdateButtonStates();
+    bool IsInteractionBlocked() const;
+    bool BackupCredential(gas::AccountProfile const&);
+    void RemoveCredentialBackup(gas::AccountProfile const&) noexcept;
+    winrt::fire_and_forget SettleAndReconcileAsync(bool);
+    winrt::fire_and_forget AddCurrentAsync();
+    winrt::fire_and_forget UpdateSelectedAsync();
+    winrt::fire_and_forget RenameSelectedAsync();
+    winrt::fire_and_forget DeleteSelectedAsync();
+    winrt::fire_and_forget SwitchSelectedAsync(bool);
+    winrt::fire_and_forget RestoreAsync();
+    winrt::Windows::Foundation::IAsyncOperation<bool> LaunchConfiguredGameAsync();
+    winrt::Windows::Foundation::IAsyncOperation<winrt::hstring> PromptTextAsync(std::wstring const&,std::wstring const&,std::wstring const&,std::wstring const&);
+    winrt::Windows::Foundation::IAsyncOperation<bool> ConfirmAsync(std::wstring const&,std::wstring const&,std::wstring const&);
+    winrt::Windows::Foundation::IAsyncAction ShowMessageAsync(std::wstring const&,std::wstring const&);
+    void SetStatus(std::wstring const&);
+    void InitializeFpsControls();
+    void SaveFpsSettings();
+    void UpdateFpsInputs();
+    void EnsureFpsWorkerRunning();
+    void RefreshFpsStatus();
+    void SetFpsStatus(std::wstring const&);
+    void CloseFpsWorkerHandle();
+    void DisableUnavailableFps();
+    void RefreshLaunchSettingsUi();
+    winrt::fire_and_forget RepairFpsAsync();
+    HWND WindowHandle() {return Hwnd();}
     std::filesystem::path root;
     gas::Preferences prefs;
     std::vector<std::unique_ptr<gas::Session>> sessions;

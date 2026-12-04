@@ -28,20 +28,6 @@ namespace
         return SolidColorBrush(Color{ a, r, g, b });
     }
 
-    constexpr double kUidColumnWidth = 92.0;
-    constexpr double kStatusColumnWidth = 64.0;
-
-    Brush ThemeBrush(wchar_t const* key, Brush const& fallback)
-    {
-        try
-        {
-            auto candidate = Application::Current().Resources().TryLookup(box_value(key));
-            if (auto brush = candidate.try_as<Brush>()) return brush;
-        }
-        catch (...) {}
-        return fallback;
-    }
-
     Thickness MakeThickness(double l, double t, double r, double b)
     {
         return Thickness{ l, t, r, b };
@@ -85,6 +71,7 @@ namespace winrt::GenshinAccountSwitcher::implementation
             throw;
         }
         Title(L"原神账号切换器");
+        AppSubtitleText().Text(H(std::wstring(L"本地账号管理 ") + gas::kAppVersion));
 
         if (auto hwnd = WindowHandle())
         {
@@ -96,6 +83,9 @@ namespace winrt::GenshinAccountSwitcher::implementation
         {
             gas::diagnostics::TraceStartup("MainWindow.core-initialize.begin");
             m_core.Initialize();
+            m_preferGitCode=m_core.PreferGitCode();
+            GitHubSourceItem().IsChecked(!m_preferGitCode);
+            GitCodeSourceItem().IsChecked(m_preferGitCode);
             gas::diagnostics::TraceStartup("MainWindow.core-initialize.complete");
             m_initialized = true;
             RefreshLaunchSettingsUi();
@@ -174,6 +164,7 @@ namespace winrt::GenshinAccountSwitcher::implementation
                 gas::diagnostics::TraceStartup("Window.initial-settlement.request");
                 SettleAndReconcileAsync(true);
             }
+            CheckUpdatesAsync(false);
             gas::diagnostics::TraceStartup("Window.first-activation.complete");
             return;
         }
@@ -304,6 +295,10 @@ namespace winrt::GenshinAccountSwitcher::implementation
             bool showAdd = m_currentState.hasAdl &&
                 (m_currentState.matchKind == gas::CurrentMatchKind::None);
             AddButton().Visibility(showAdd ? Visibility::Visible : Visibility::Collapsed);
+            const bool currentSaved = m_currentState.accountIndex >= 0 &&
+                (m_currentState.matchKind == gas::CurrentMatchKind::ExactCredential ||
+                 m_currentState.matchKind == gas::CurrentMatchKind::UniqueUidCredentialChanged);
+            CurrentAccountBadge().Visibility(currentSaved ? Visibility::Visible : Visibility::Collapsed);
 
             AccountCountText().Text(H(std::to_wstring(accounts.size()) + L" 个"));
             if (m_selectedIndex >= static_cast<int>(accounts.size())) m_selectedIndex = -1;
@@ -311,7 +306,6 @@ namespace winrt::GenshinAccountSwitcher::implementation
                 m_selectedIndex = m_currentState.accountIndex;
 
             if (rebuildAccounts) RebuildAccounts();
-            else UpdateAccountVisuals();
 
             UpdateButtonStates();
             if (showRefreshStatus) SetStatus(L"状态已刷新。");
@@ -322,30 +316,27 @@ namespace winrt::GenshinAccountSwitcher::implementation
         }
     }
 
-    MainWindow::AccountVisual MainWindow::BuildAccountVisual(int index)
+    ListViewItem MainWindow::BuildAccountItem(int index)
     {
         auto const& account = m_core.Accounts().at(static_cast<size_t>(index));
-        AccountVisual v;
-        v.item = ListViewItem();
-        v.item.HorizontalContentAlignment(HorizontalAlignment::Stretch);
-        v.item.MinHeight(48);
-        v.item.Padding(Thickness{ 0, 0, 0, 0 });
+        ListViewItem item;
+        item.HorizontalContentAlignment(HorizontalAlignment::Stretch);
+        item.MinHeight(48);
+        item.Padding(Thickness{ 0, 0, 0, 0 });
 
-        v.card = Border();
-        v.card.CornerRadius(CornerRadius{ 4, 4, 4, 4 });
-        v.card.BorderThickness(Thickness{ 0 });
-        v.card.Padding(MakeThickness(16, 0, 16, 0));
-        v.card.Background(MakeBrush(0x00, 0, 0, 0));
+        Border card;
+        card.CornerRadius(CornerRadius{ 4, 4, 4, 4 });
+        card.BorderThickness(Thickness{ 0 });
+        card.Padding(MakeThickness(16, 0, 16, 0));
+        card.Background(MakeBrush(0x00, 0, 0, 0));
 
         Grid row;
         row.Height(48);
         row.ColumnSpacing(16);
         ColumnDefinition c0; c0.Width(GridLength{ 1, GridUnitType::Star });
-        ColumnDefinition c1; c1.Width(GridLength{ kUidColumnWidth, GridUnitType::Pixel });
-        ColumnDefinition c2; c2.Width(GridLength{ kStatusColumnWidth, GridUnitType::Pixel });
+        ColumnDefinition c1; c1.Width(GridLength{ 1, GridUnitType::Auto });
         row.ColumnDefinitions().Append(c0);
         row.ColumnDefinitions().Append(c1);
-        row.ColumnDefinitions().Append(c2);
 
         TextBlock name;
         name.Text(H(account.name));
@@ -363,76 +354,36 @@ namespace winrt::GenshinAccountSwitcher::implementation
         uid.VerticalAlignment(VerticalAlignment::Center);
         uid.HorizontalAlignment(HorizontalAlignment::Right);
         uid.TextAlignment(TextAlignment::Right);
-        uid.TextTrimming(TextTrimming::None);
         Grid::SetColumn(uid, 1);
         row.Children().Append(uid);
 
-        v.badge = Border();
-        v.badge.CornerRadius(CornerRadius{ 4, 4, 4, 4 });
-        v.badge.Padding(MakeThickness(6, 2, 6, 2));
-        v.badge.Margin(Thickness{ 0, 0, 0, 0 });
-        v.badge.Background(ThemeBrush(L"SubtleFillColorSecondaryBrush", MakeBrush(0xFF, 0x32, 0x32, 0x32)));
-        v.badge.HorizontalAlignment(HorizontalAlignment::Right);
-        v.badge.VerticalAlignment(VerticalAlignment::Center);
-        v.badge.Visibility(Visibility::Collapsed);
-
-        v.badgeText = TextBlock();
-        v.badgeText.FontSize(11);
-        v.badgeText.Opacity(1.0);
-        v.badgeText.Foreground(ThemeBrush(L"AccentTextFillColorPrimaryBrush", MakeBrush(0xFF, 0x60, 0xCD, 0xFF)));
-        v.badgeText.Text(L"当前账号");
-        v.badge.Child(v.badgeText);
-        Grid::SetColumn(v.badge, 2);
-        row.Children().Append(v.badge);
-
-        v.card.Child(row);
-        v.item.Content(v.card);
-        return v;
+        card.Child(row);
+        item.Content(card);
+        return item;
     }
 
     void MainWindow::RebuildAccounts()
     {
         m_rebuildingAccounts = true;
         AccountsList().Items().Clear();
-        m_visuals.clear();
-
         for (int i = 0; i < static_cast<int>(m_core.Accounts().size()); ++i)
-        {
-            auto visual = BuildAccountVisual(i);
-            AccountsList().Items().Append(visual.item);
-            m_visuals.push_back(std::move(visual));
-        }
+            AccountsList().Items().Append(BuildAccountItem(i));
 
         AccountsList().SelectedIndex(m_selectedIndex);
         m_rebuildingAccounts = false;
-        UpdateAccountVisuals();
-    }
-
-    void MainWindow::UpdateAccountVisuals()
-    {
-        for (int i = 0; i < static_cast<int>(m_visuals.size()); ++i)
-        {
-            auto& visual = m_visuals[static_cast<size_t>(i)];
-            bool current = i == m_currentState.accountIndex &&
-                (m_currentState.matchKind == gas::CurrentMatchKind::ExactCredential ||
-                 m_currentState.matchKind == gas::CurrentMatchKind::UniqueUidCredentialChanged);
-
-            visual.badge.Visibility(current ? Visibility::Visible : Visibility::Collapsed);
-        }
     }
 
     void MainWindow::OnAccountSelectionChanged(IInspectable const&, SelectionChangedEventArgs const&)
     {
         if (m_rebuildingAccounts) return;
         m_selectedIndex = AccountsList().SelectedIndex();
-        UpdateAccountVisuals();
         UpdateButtonStates();
     }
 
     bool MainWindow::IsInteractionBlocked() const
     {
         return m_settlementRunning || m_settlementFailed || m_operationBusy ||
-            m_launchPending || m_core.IsGameRunning();
+            m_launchPending || m_reShadeStarting || !m_componentsChecked || m_core.IsGameRunning();
     }
 
     void MainWindow::UpdateButtonStates()
@@ -444,15 +395,22 @@ namespace winrt::GenshinAccountSwitcher::implementation
         SwitchButton().IsEnabled(selected && allowed);
         SwitchLaunchButton().IsEnabled(allowed);
         GamePathBrowseButton().IsEnabled(allowed);
-        ReShadeToggle().IsEnabled(allowed && (m_localReShadeInstalled || ReShadeToggle().IsOn()));
+        ReShadeToggle().IsEnabled(allowed && m_localReShadeInstalled);
+        ReShadeAutoWaitToggle().IsEnabled(allowed && m_reShadeEnabled && m_localReShadeInstalled);
         ReShadeManageButton().IsEnabled(m_initialized);
-        FpsDownloadButton().IsEnabled(allowed);
-        ReShadeDownloadButton().IsEnabled(allowed);
+        ReShadeDownloadButton().IsEnabled(allowed && !m_updateChecking);
+        FpsDownloadButton().IsEnabled(allowed && !m_updateChecking);
+        ReShadeUpdateButton().IsEnabled(allowed && !m_updateChecking && ShadeUpdateAvailable());
+        CheckUpdateMenuItem().IsEnabled(m_initialized && !m_updateChecking && !m_installingComponent && !m_operationBusy && !m_appExiting);
+        const bool sourceAllowed=m_initialized && !m_updateChecking && !m_installingComponent && !m_operationBusy && !m_appExiting;
+        GitHubSourceItem().IsEnabled(sourceAllowed);
+        GitCodeSourceItem().IsEnabled(sourceAllowed);
+        CheckUpdateMenuItem().Text(ManagerUpdateAvailable() ? L"检查更新（发现新版本）" : L"检查更新");
         if (m_fpsControlsReady)
         {
-            FpsToggle().IsEnabled(!m_operationBusy && (m_fpsComponentInstalled || m_fpsEnabled));
-            FpsNumber().IsEnabled(!m_operationBusy && m_fpsEnabled && m_fpsComponentInstalled);
-            FpsSlider().IsEnabled(!m_operationBusy && m_fpsEnabled && m_fpsComponentInstalled);
+            FpsToggle().IsEnabled(!m_operationBusy && m_componentsChecked && m_fpsComponentInstalled);
+            FpsNumber().IsEnabled(!m_operationBusy && m_componentsChecked && m_fpsEnabled && m_fpsComponentInstalled);
+            FpsSlider().IsEnabled(!m_operationBusy && m_componentsChecked && m_fpsEnabled && m_fpsComponentInstalled);
         }
         UpdateMenuItem().IsEnabled(selected && allowed);
         RenameMenuItem().IsEnabled(selected && !m_operationBusy && !m_settlementRunning);
@@ -471,11 +429,26 @@ namespace winrt::GenshinAccountSwitcher::implementation
         m_monitorTimer.IsRepeating(true);
         m_monitorTimer.Tick({ this, &MainWindow::OnMonitorTick });
         m_monitorTimer.Start();
+        m_reShadeTimer = queue.CreateTimer();
+        m_reShadeTimer.Interval(std::chrono::milliseconds(500));
+        m_reShadeTimer.IsRepeating(true);
+        m_reShadeTimer.Tick({ this, &MainWindow::OnReShadeTick });
+        m_reShadeTimer.Start();
+        m_updateTimer = queue.CreateTimer();
+        m_updateTimer.Interval(std::chrono::hours(1));
+        m_updateTimer.IsRepeating(true);
+        m_updateTimer.Tick([this](auto const&, auto const&) { if (!m_operationBusy) CheckUpdatesAsync(false); });
+        m_updateTimer.Start();
     }
 
     void MainWindow::OnMonitorTick(Microsoft::UI::Dispatching::DispatcherQueueTimer const&, IInspectable const&)
     {
         if (!m_initialized) return;
+        if(!m_operationBusy&&!m_installingComponent&&GetTickCount64()>=m_nextCleanup)
+        {
+            m_nextCleanup=GetTickCount64()+30000;
+            gas::updates::CleanupFinishedUpdates(m_core.BaseDirectory());
+        }
 
         bool running{};
         try { running = m_core.IsGameRunning(); }
@@ -674,7 +647,6 @@ namespace winrt::GenshinAccountSwitcher::implementation
     {
         auto lifetime = get_strong();
         std::wstring failure;
-        winrt::handle companionProcess;
         try
         {
             const auto gamePath = m_core.ResolveGameExecutable();
@@ -696,19 +668,15 @@ namespace winrt::GenshinAccountSwitcher::implementation
                         L"\n\n缺少文件：\n" + m_core.LocalReShadeMissingFiles());
                     co_return false;
                 }
-                SetStatus(L"正在启动 ReShade…");
-                winrt::apartment_context ui;
-                co_await winrt::resume_background();
-                auto result = m_core.StartCompanion(local, companionProcess);
-                co_await ui;
-                shellLaunch = result.success;
-                if (!result.success)
+                SetStatus(L"正在确认 ReShade 就绪状态…");
+                shellLaunch = co_await EnsureReShadeReadyAsync();
+                if (!shellLaunch)
                 {
                     if (m_trayHidden) RestoreFromTray();
                     if (!(co_await ConfirmAsync(L"ReShade 启动失败",
-                        result.message + L"\n\n是否继续启动原神？", L"继续启动")))
+                        m_reShadeError + L"\n\n是否继续启动原神？", L"继续启动")))
                     {
-                        m_core.StopCompanion(companionProcess);
+                        StopReShadeWait();
                         SetStatus(L"已取消游戏启动。");
                         co_return false;
                     }
@@ -740,7 +708,7 @@ namespace winrt::GenshinAccountSwitcher::implementation
         {
             failure = L"启动原神时发生异常。";
         }
-        m_core.StopCompanion(companionProcess);
+        StopReShadeWait();
         m_launchPending = false;
         if (m_trayHidden) RestoreFromTray();
         UpdateButtonStates();
@@ -1052,35 +1020,238 @@ namespace winrt::GenshinAccountSwitcher::implementation
             const auto path = m_core.ResolveGameExecutable();
             GamePathText().Text(H(path.empty() ? std::wstring{} : std::filesystem::path(path).parent_path().wstring()));
             GamePathStatus().Text(path.empty() ? L"尚未识别游戏" : L"已识别 YuanShen.exe");
+            GameDirectorySummary().Text(path.empty() ? L"未识别" : L"已识别");
+            if (path.empty()) GameDirectoryExpander().IsExpanded(true);
 
             const auto fpsMissing = m_core.FpsMissingFiles();
-            m_fpsComponentInstalled = fpsMissing.empty();
-            FpsComponentText().Text(H(m_fpsComponentInstalled ? L"组件已安装" : L"缺少文件：\n" + fpsMissing));
+            m_fpsComponentInstalled = fpsMissing.empty() && m_fpsIntegrityIssue.empty();
+            if (!m_fpsComponentInstalled) DisableUnavailableFps();
+            FpsComponentText().Text(H(m_fpsComponentInstalled ? L"组件已安装" : fpsMissing.empty() ? m_fpsIntegrityIssue : L"缺少文件：\n" + fpsMissing));
             FpsDownloadButton().Content(box_value(m_fpsComponentInstalled ? L"重新下载" : L"下载 / 修复"));
             const auto missing = m_core.LocalReShadeMissingFiles();
-            m_localReShadeInstalled = missing.empty();
+            m_localReShadeInstalled = missing.empty() && m_shadeIntegrityIssue.empty();
             ReShadeDownloadButton().Content(box_value(m_localReShadeInstalled ? L"重新下载" : L"下载 / 修复"));
-            ReShadeToggle().IsOn(m_core.LocalReShadeEnabled());
+            m_reShadeEnabled = m_core.LocalReShadeEnabled();
+            m_reShadeAutoWait = m_core.LocalReShadeAutoWait();
+            if (!m_localReShadeInstalled) DisableUnavailableReShade();
+            ReShadeToggle().IsOn(m_reShadeEnabled);
+            ReShadeAutoWaitToggle().IsOn(m_reShadeEnabled && m_reShadeAutoWait);
+            ReShadeToggleStateText().Text(m_reShadeEnabled ? L"已启用" : L"已关闭");
+            ReShadeAutoWaitStateText().Text(m_reShadeEnabled && m_reShadeAutoWait ? L"已启用" : L"已关闭");
             auto version = m_localReShadeInstalled ? m_core.LocalReShadeVersion() : std::wstring{};
             if (!m_localReShadeInstalled)
-                ReShadeVersionText().Text(H(L"OpenHoYoShade · 缺少文件：\n" + missing));
+                ReShadeVersionText().Text(H(missing.empty() ? m_shadeIntegrityIssue : L"OpenHoYoShade · 缺少文件：\n" + missing));
             else
-                ReShadeVersionText().Text(H(version.empty() ? L"OpenHoYoShade · 框架已安装" :
-                    L"OpenHoYoShade · ReShade " + version));
+            {
+                auto installed = m_core.LocalReShadeRelease();
+                ReShadeVersionText().Text(H(L"已安装：" + (installed.empty() ? std::wstring(L"发行版本未记录") : installed) +
+                    (version.empty() ? std::wstring{} : L" · ReShade " + version)));
+            }
         }
         catch (...)
         {
             m_localReShadeInstalled = false;
+            DisableUnavailableReShade();
+            ReShadeToggle().IsOn(false);
+            ReShadeAutoWaitToggle().IsOn(false);
+            ReShadeToggleStateText().Text(L"已关闭");
+            ReShadeAutoWaitStateText().Text(L"已关闭");
             ReShadeVersionText().Text(L"无法读取框架状态");
         }
         m_refreshingReShade = false;
         UpdateButtonStates();
     }
 
+    void MainWindow::DisableUnavailableReShade()
+    {
+        // Persist both settings as a single transaction when the component is unavailable.
+        if (m_reShadeEnabled || m_reShadeAutoWait)
+        {
+            auto result=m_core.SetLocalReShadeEnabled(false, true);
+            if (!result.success) SetStatus(result.message);
+        }
+        m_reShadeEnabled=false;
+        m_reShadeAutoWait=false;
+        StopReShadeWait();
+    }
+
     void MainWindow::OnReShadeToggleChanged(IInspectable const&, RoutedEventArgs const&)
     {
         if (!m_initialized || m_refreshingReShade) return;
+        if (!m_localReShadeInstalled || !m_componentsChecked) { RefreshLaunchSettingsUi(); return; }
         auto result = m_core.SetLocalReShadeEnabled(ReShadeToggle().IsOn());
+        m_reShadeRetryBlocked = false;
+        if (result.success && !ReShadeToggle().IsOn()) StopReShadeWait();
+        RefreshLaunchSettingsUi();
+        SetStatus(result.message);
+        if (!result.success) ShowMessage(L"ReShade 设置", result.message);
+    }
+
+    void MainWindow::StopReShadeWait() noexcept
+    {
+        if (!m_reShadeProcess) { m_reShadeJob.close(); return; }
+        try
+        {
+            if (m_core.IsGameRunning())
+            {
+                // Keep ownership while the injector finishes. On app exit give it time to finish.
+                if (!m_appExiting) return;
+                WaitForSingleObject(m_reShadeProcess.get(),2000);
+            }
+            m_core.StopCompanion(m_reShadeProcess);
+        }
+        catch (...) { m_reShadeProcess.close(); }
+        m_reShadeJob.close();
+    }
+
+    winrt::Windows::Foundation::IAsyncOperation<bool> MainWindow::EnsureReShadeReadyAsync()
+    {
+        auto lifetime = get_strong();
+        if (m_reShadeStarting || m_appExiting)
+        {
+            m_reShadeError = L"ReShade 正在初始化。";
+            co_return false;
+        }
+        if (m_core.IsGameRunning())
+        {
+            m_reShadeError = L"原神已运行，请退出游戏后重试。";
+            co_return false;
+        }
+        if (m_reShadeProcess && WaitForSingleObject(m_reShadeProcess.get(), 0) == WAIT_TIMEOUT)
+            co_return true;
+        m_reShadeProcess.close();
+        m_reShadeJob.close();
+        m_reShadeRetryBlocked = false;
+        m_reShadeStarting = true;
+        m_reShadeError.clear();
+        UpdateButtonStates();
+        winrt::handle process, job;
+        DWORD exitCode{};
+        gas::OperationResult result;
+        try
+        {
+            auto local = m_core.GetLocalReShadeSettings();
+            if (!local.enabled || !m_localReShadeInstalled || !m_core.LocalReShadeInstalled())
+            {
+                result = gas::OperationResult::Fail(L"ReShade 未启用或框架不完整。");
+                if(local.enabled && !m_core.LocalReShadeInstalled()) exitCode=1001;
+            }
+            else
+            {
+                winrt::apartment_context ui;
+                co_await winrt::resume_background();
+                result = m_core.StartCompanion(local, process, job, exitCode);
+                co_await ui;
+            }
+        }
+        catch (...) { result = gas::OperationResult::Fail(L"ReShade 初始化失败。"); }
+        m_reShadeStarting = false;
+        if(exitCode==1001)
+        {
+            m_shadeIntegrityIssue=result.message;
+            RefreshLaunchSettingsUi();
+            m_reShadeError=result.message;
+            SetStatus(m_reShadeError);
+            co_return false;
+        }
+        if (!m_reShadeEnabled || !m_localReShadeInstalled)
+        {
+            if (process && m_core.IsGameRunning())
+            {
+                m_reShadeProcess=std::move(process);
+                m_reShadeJob=std::move(job);
+            }
+            else if (process) m_core.StopCompanion(process);
+            m_reShadeError=L"ReShade 已关闭或组件不完整。";
+            UpdateButtonStates();
+            co_return false;
+        }
+        if (!result.success || !process)
+        {
+            if (process) m_core.StopCompanion(process);
+            m_reShadeRetryBlocked = true;
+            m_reShadeError = result.message.empty() ? L"未取得注入器进程。" : result.message;
+            SetStatus(L"ReShade 等待失败：" + m_reShadeError);
+            UpdateButtonStates();
+            co_return false;
+        }
+        m_reShadeProcess = std::move(process);
+        m_reShadeJob = std::move(job);
+        UpdateButtonStates();
+        co_return true;
+    }
+
+    fire_and_forget MainWindow::ArmReShadeAsync()
+    {
+        auto lifetime = get_strong();
+        try { co_await EnsureReShadeReadyAsync(); }
+        catch (...)
+        {
+            m_reShadeStarting = false;
+            m_reShadeRetryBlocked = true;
+            SetStatus(L"ReShade 自动等待失败，请重新启用。");
+            UpdateButtonStates();
+        }
+    }
+
+    void MainWindow::OnReShadeTick(Microsoft::UI::Dispatching::DispatcherQueueTimer const&, IInspectable const&)
+    {
+        if (!m_initialized || m_appExiting || m_reShadeStarting) return;
+        try
+        {
+            if (m_localReShadeInstalled && !m_operationBusy && !m_core.LocalReShadeMissingFiles().empty())
+                RefreshLaunchSettingsUi();
+            const bool running = m_core.IsGameRunning();
+            const bool automatic = m_reShadeEnabled && m_reShadeAutoWait;
+            if (running)
+            {
+                m_reShadeSawGame = true;
+                if (m_reShadeProcess && WaitForSingleObject(m_reShadeProcess.get(), 0) != WAIT_TIMEOUT)
+                {
+                    m_reShadeProcess.close();
+                    m_reShadeJob.close();
+                }
+                return;
+            }
+            if (m_reShadeSawGame)
+            {
+                m_reShadeSawGame = false;
+                m_reShadeRetryBlocked = false;
+                StopReShadeWait();
+            }
+            if (m_reShadeProcess)
+            {
+                if (WaitForSingleObject(m_reShadeProcess.get(), 0) == WAIT_TIMEOUT)
+                    return;
+                if (m_launchPending || m_operationBusy) return;
+                m_reShadeProcess.close();
+                m_reShadeJob.close();
+                m_reShadeRetryBlocked = true;
+                SetStatus(L"ReShade 等待进程已退出，请重新启用自动注入。");
+            }
+            if (!automatic || !m_componentsChecked || m_reShadeRetryBlocked || !m_localReShadeInstalled) return;
+            if (m_operationBusy || m_launchPending || m_settlementRunning || m_settlementFailed) return;
+            if (m_core.ResolveGameExecutable().empty()) return;
+            ArmReShadeAsync();
+        }
+        catch (...)
+        {
+            m_reShadeRetryBlocked = true;
+            SetStatus(L"ReShade 自动等待异常，请重新启用。");
+        }
+    }
+
+    void MainWindow::OnReShadeAutoWaitChanged(IInspectable const&, RoutedEventArgs const&)
+    {
+        if (!m_initialized || m_refreshingReShade) return;
+        if (!m_localReShadeInstalled || !m_componentsChecked || !m_reShadeEnabled) { RefreshLaunchSettingsUi(); return; }
+        const bool enabled = ReShadeAutoWaitToggle().IsOn();
+        auto result = m_core.SetLocalReShadeAutoWait(enabled);
+        if (result.success)
+        {
+            m_reShadeRetryBlocked = false;
+            if (!enabled) StopReShadeWait();
+        }
         RefreshLaunchSettingsUi();
         SetStatus(result.message);
         if (!result.success) ShowMessage(L"ReShade 设置", result.message);
@@ -1113,13 +1284,13 @@ namespace winrt::GenshinAccountSwitcher::implementation
         InstallComponentAsync(key == L"FPS");
     }
 
-    fire_and_forget MainWindow::InstallComponentAsync(bool fps)
+    fire_and_forget MainWindow::InstallComponentAsync(bool fps, bool update)
     {
         auto lifetime = get_strong();
-        if (!m_initialized || IsInteractionBlocked()) co_return;
-        if (fps && m_fpsWorkerProcess && WaitForSingleObject(m_fpsWorkerProcess, 0) == WAIT_TIMEOUT)
+        if (!m_initialized || IsInteractionBlocked() || m_updateChecking) co_return;
+        if (fps && m_fpsEnabled && m_fpsWorkerProcess && WaitForSingleObject(m_fpsWorkerProcess, 0) == WAIT_TIMEOUT)
         {
-            co_await ShowMessageAsync(L"帧率组件正在运行", L"请关闭帧率解锁，完全退出并重新打开管理器，再安装组件。");
+            co_await ShowMessageAsync(L"帧率组件正在运行", L"请关闭帧率解锁后安装组件。");
             co_return;
         }
         m_operationBusy = true;
@@ -1130,34 +1301,296 @@ namespace winrt::GenshinAccountSwitcher::implementation
             ~BusyGuard()
             {
                 owner->m_installingComponent = false;
+                owner->m_downloadControl.reset();
+                owner->CancelDownloadButton().Visibility(Visibility::Collapsed);
                 owner->m_operationBusy = false;
                 owner->ComponentProgress().Visibility(Visibility::Collapsed);
                 owner->RefreshLaunchSettingsUi();
             }
         } busy{ this };
         auto name = std::wstring(fps ? L"帧率组件" : L"OpenHoYoShade");
+        std::wstring tag;
+        if (!fps)
+        {
+            if (update)
+            {
+                if (!ShadeUpdateAvailable()) co_return;
+                tag = m_shadeLatest->tag;
+            }
+            else
+            {
+                tag = m_core.LocalReShadeRelease();
+                if (tag.empty() && m_shadeLatest) tag = m_shadeLatest->tag;
+            }
+            name += tag.empty() ? L" 最新可用版本" : L" " + tag;
+        }
         if (!(co_await ConfirmAsync(L"安装组件", L"下载并安装 " + name + L"？", L"安装"))) co_return;
+        if (m_core.IsGameRunning()) { SetStatus(L"请退出原神后安装组件。"); co_return; }
         m_installingComponent = true;
+        if (fps && m_fpsWorkerProcess)
+        {
+            SetComponentProgress(L"正在等待帧率后台退出…",-1);
+            const auto deadline = GetTickCount64() + 8000;
+            winrt::apartment_context waitUi;
+            while (m_fpsWorkerProcess && WaitForSingleObject(m_fpsWorkerProcess, 0) == WAIT_TIMEOUT && GetTickCount64() < deadline)
+            {
+                co_await winrt::resume_after(std::chrono::milliseconds(150));
+                co_await waitUi;
+                if (m_core.IsGameRunning()) co_return;
+            }
+            if (m_fpsWorkerProcess)
+            {
+                if (WaitForSingleObject(m_fpsWorkerProcess, 0) != WAIT_OBJECT_0)
+                {
+                    ComponentProgress().Visibility(Visibility::Collapsed);
+                    co_await ShowMessageAsync(L"帧率后台仍在运行", L"请确认帧率开关已关闭、设置保存成功且游戏已退出。");
+                    co_return;
+                }
+                CloseFpsWorkerHandle();
+            }
+        }
+        if (!fps) { StopReShadeWait(); m_reShadeRetryBlocked = false; }
+        auto control=std::make_shared<gas::updates::DownloadControl>();
+        m_downloadControl=control;
+        const bool preferGitCode=m_preferGitCode;
         ComponentProgress().Visibility(Visibility::Visible);
-        ComponentProgressText().Text(L"正在准备组件…");
+        SetComponentProgress(L"正在准备组件…",-1);
         auto queue = DispatcherQueue();
         auto weak = get_weak();
         winrt::apartment_context ui;
         co_await winrt::resume_background();
-        auto result = m_core.InstallComponent(fps, [queue, weak](std::wstring const& status)
+        auto result = m_core.InstallComponent(fps, tag, [queue, weak, control](std::wstring const& status, double fraction)
         {
-            queue.TryEnqueue([weak, status]()
+            queue.TryEnqueue([weak, status, fraction, control]()
             {
-                if (auto self = weak.get())
-                    self->ComponentProgressText().Text(H(status));
+                if (auto self = weak.get();self&&self->m_downloadControl==control) self->SetComponentProgress(status,fraction);
             });
-        });
+        },preferGitCode,control.get());
         co_await ui;
         m_installingComponent = false;
+        m_downloadControl.reset();
+        CancelDownloadButton().Visibility(Visibility::Collapsed);
         ComponentProgress().Visibility(Visibility::Collapsed);
         SetStatus(result.message);
+        if (control->Cancelled()) co_return;
         if (!result.success) co_await ShowMessageAsync(L"组件安装失败", result.message);
-        else if (fps && m_fpsEnabled) EnsureFpsWorkerRunning();
+        else
+        {
+            if (fps) m_fpsIntegrityIssue.clear(); else m_shadeIntegrityIssue.clear();
+            RefreshLaunchSettingsUi();
+            if (fps && m_fpsEnabled) EnsureFpsWorkerRunning();
+        }
+    }
+
+    void MainWindow::SetComponentProgress(std::wstring const& status,double fraction)
+    {
+        ComponentProgress().Visibility(Visibility::Visible);
+        const bool cancellable=m_downloadControl&&m_downloadControl->CanCancel();
+        CancelDownloadButton().Visibility(cancellable?Visibility::Visible:Visibility::Collapsed);
+        if(m_downloadControl&&m_downloadControl->Cancelled())
+        {
+            ComponentProgressText().Text(L"正在取消下载并清理临时文件…");
+            ComponentProgressBar().IsIndeterminate(true);
+            return;
+        }
+        ComponentProgressText().Text(H(status+(fraction<0?std::wstring{}:L" · "+std::to_wstring(static_cast<int>(fraction*100))+L"%")));
+        ComponentProgressBar().IsIndeterminate(fraction<0);
+        if(fraction>=0)ComponentProgressBar().Value(fraction*100);
+    }
+
+    bool MainWindow::ManagerUpdateAvailable() const
+    {
+        return m_managerLatest && gas::updates::CompareVersions(m_managerLatest->tag,gas::kAppVersion)>0;
+    }
+
+    bool MainWindow::ShadeUpdateAvailable() const
+    {
+        if(!m_shadeLatest||!m_localReShadeInstalled)return false;
+        auto local=m_core.LocalReShadeRelease();
+        return local.empty()||gas::updates::CompareVersions(m_shadeLatest->tag,local)>0;
+    }
+
+    void MainWindow::OnDownloadSourceClick(IInspectable const&, RoutedEventArgs const&)
+    {
+        if(m_updateChecking||m_installingComponent||m_operationBusy||m_appExiting)return;
+        const bool selected=GitCodeSourceItem().IsChecked();
+        if(selected==m_preferGitCode)return;
+        auto result=m_core.SetPreferGitCode(selected);
+        if(result.success)
+        {
+            m_preferGitCode=selected;
+            m_managerLatest.reset();
+            m_shadeLatest.reset();
+            m_lastOfferedManager.clear();
+            ReShadeLatestText().Text(L"请检查当前来源的可用版本");
+        }
+        GitHubSourceItem().IsChecked(!m_preferGitCode);
+        GitCodeSourceItem().IsChecked(m_preferGitCode);
+        UpdateButtonStates();
+        SetStatus(result.message);
+    }
+
+    void MainWindow::OnCancelDownloadClick(IInspectable const&, RoutedEventArgs const&)
+    {
+        if(!m_downloadControl||!m_downloadControl->Cancel())return;
+        if(m_updateChecking)
+        {
+            // The network worker owns its cancellation token until its current call returns.
+            // Discard all results and progress from this cancelled check immediately.
+            m_downloadControl.reset();
+            m_updateChecking=false;
+            CancelDownloadButton().Visibility(Visibility::Collapsed);
+            ComponentProgress().Visibility(Visibility::Collapsed);
+            SetStatus(L"已取消更新检查");
+            UpdateButtonStates();
+            return;
+        }
+        SetComponentProgress(L"正在取消下载并清理临时文件…",-1);
+    }
+
+    void MainWindow::OnCheckUpdateClick(IInspectable const&, RoutedEventArgs const&)
+    {
+        CheckUpdatesAsync(true);
+    }
+
+    void MainWindow::OnReShadeUpdateClick(IInspectable const&, RoutedEventArgs const&)
+    {
+        InstallComponentAsync(false,true);
+    }
+
+    fire_and_forget MainWindow::CheckUpdatesAsync(bool manual)
+    {
+        auto lifetime=get_strong();
+        if(!m_initialized||m_updateChecking||m_installingComponent||m_operationBusy||m_appExiting)co_return;
+        m_updateChecking=true;
+        UpdateButtonStates();
+        SetComponentProgress(L"正在检查本地组件…",-1);
+        winrt::apartment_context ui;
+        std::pair<std::wstring,std::wstring> local;
+        bool localOk=false;
+        co_await winrt::resume_background();
+        try{local=m_core.VerifyInstalledComponents();localOk=true;}catch(...){}
+        co_await ui;
+        if(m_appExiting)co_return;
+        if(localOk)
+        {
+            m_fpsIntegrityIssue=local.first;
+            m_shadeIntegrityIssue=local.second;
+        }
+        else
+        {
+            m_fpsIntegrityIssue=L"帧率组件校验失败";
+            m_shadeIntegrityIssue=L"OpenHoYoShade 校验失败";
+        }
+        m_componentsChecked=true;
+        RefreshLaunchSettingsUi();
+        if(m_fpsControlsReady&&m_fpsEnabled)EnsureFpsWorkerRunning();
+        auto control=std::make_shared<gas::updates::DownloadControl>();
+        m_downloadControl=control;
+        SetComponentProgress(L"正在检查软件及组件更新…",-1);
+        std::optional<gas::updates::Package> app,shade;
+        bool appOk=false,shadeOk=false;
+        const bool preferGitCode=m_preferGitCode;
+        std::wstring appError,shadeError;
+        auto queue=DispatcherQueue();
+        auto weak=get_weak();
+        auto progress=[queue,weak,control](std::wstring const& status,double fraction){
+            queue.TryEnqueue([weak,status,fraction,control]{if(auto self=weak.get();self&&self->m_downloadControl==control&&!control->Cancelled())self->SetComponentProgress(status,fraction);});
+        };
+        co_await winrt::resume_background();
+        try
+        {
+            const bool preview=std::wstring(gas::kAppVersion).find(L"-test.")!=std::wstring::npos;
+            app=gas::updates::FindPackage(gas::updates::Kind::Manager,{},preview,progress,preferGitCode,control.get());
+            appOk=app.has_value();
+        }catch(std::exception const& e){appError=winrt::to_hstring(e.what()).c_str();}
+        catch(...){appError=L"版本查询异常";}
+        if(!control->Cancelled())try
+        {
+            shade=gas::updates::FindPackage(gas::updates::Kind::Shade,{},false,progress,preferGitCode,control.get());
+            shadeOk=shade.has_value();
+        }catch(std::exception const& e){shadeError=winrt::to_hstring(e.what()).c_str();}
+        catch(...){shadeError=L"版本查询异常";}
+        co_await ui;
+        if(m_appExiting||m_downloadControl!=control||control->Cancelled())co_return;
+        m_downloadControl.reset();
+        m_updateChecking=false;
+        CancelDownloadButton().Visibility(Visibility::Collapsed);
+        ComponentProgress().Visibility(Visibility::Collapsed);
+        if(appOk)m_managerLatest=std::move(app);
+        if(shadeOk)m_shadeLatest=std::move(shade);
+        if(m_shadeLatest)
+        {
+            auto installed=m_core.LocalReShadeRelease();
+            std::wstring info=L"可用版本："+m_shadeLatest->tag;
+            if(!shadeOk)info+=L" · 上次查询结果，本次获取失败";
+            else if(!installed.empty()&&gas::updates::CompareVersions(m_shadeLatest->tag,installed)<=0)
+                info+=L" · 已是最新版本";
+            ReShadeLatestText().Text(H(info));
+        }
+        else ReShadeLatestText().Text(H(L"暂时无法获取可用版本：" + shadeError));
+        UpdateButtonStates();
+        const bool newer=appOk&&ManagerUpdateAvailable();
+        std::wstring info=appOk?(newer?L"管理器发现新版本："+m_managerLatest->tag:L"管理器已是最新版本"):L"管理器版本检测失败："+appError;
+        if(appOk)info+=m_managerLatest->mirror?L"（GitCode）":L"（GitHub）";
+        if(shadeOk)info+=L"\nOpenHoYoShade 可用版本："+m_shadeLatest->tag+(m_shadeLatest->mirror?L"（GitCode）":L"（GitHub）");
+        else info+=L"\nOpenHoYoShade 版本检测失败："+shadeError;
+        if(!m_fpsComponentInstalled)info+=L"\n帧率组件需要下载或修复";
+        if(!m_localReShadeInstalled)info+=L"\nOpenHoYoShade 需要下载或修复";
+        if(newer&&!m_trayHidden&&!IsInteractionBlocked()&&(manual||m_lastOfferedManager!=m_managerLatest->tag))
+        {
+            auto package=*m_managerLatest;
+            m_lastOfferedManager=package.tag;
+            if(co_await ConfirmAsync(L"发现新版本",L"当前版本："+std::wstring(gas::kAppVersion)+L"\n可用版本："+package.tag+L"\n\n更新完成后将重新启动管理器。",L"更新"))
+                UpdateManagerAsync(package);
+        }
+        else if(manual)
+            co_await ShowMessageAsync(L"检查更新",info+(newer?L"\n请退出游戏后再次检查更新以安装。":L""));
+        else if(newer)SetStatus(L"发现管理器新版本："+m_managerLatest->tag);
+    }
+
+    fire_and_forget MainWindow::UpdateManagerAsync(gas::updates::Package package)
+    {
+        auto lifetime=get_strong();
+        if(m_updateChecking||IsInteractionBlocked()||m_appExiting)co_return;
+        m_operationBusy=true;m_installingComponent=true;
+        UpdateButtonStates();
+        StopReShadeWait();
+        auto control=std::make_shared<gas::updates::DownloadControl>();
+        m_downloadControl=control;
+        SetComponentProgress(L"正在准备更新…",-1);
+        auto queue=DispatcherQueue();
+        auto weak=get_weak();
+        const DWORD fpsPid=m_fpsWorkerProcess?GetProcessId(m_fpsWorkerProcess):0;
+        auto root=m_core.BaseDirectory();
+        bool prepared=false;
+        std::wstring error;
+        winrt::apartment_context ui;
+        co_await winrt::resume_background();
+        try
+        {
+            prepared=gas::updates::PrepareManagerUpdate(package,root,fpsPid,[queue,weak,control](std::wstring const& status,double fraction){
+                queue.TryEnqueue([weak,status,fraction,control]{if(auto self=weak.get();self&&self->m_downloadControl==control)self->SetComponentProgress(status,fraction);});
+            },control.get());
+        }
+        catch(std::exception const& e){error=winrt::to_hstring(e.what()).c_str();}
+        catch(...){error=L"update-error";}
+        co_await ui;
+        m_installingComponent=false;
+        m_downloadControl.reset();
+        CancelDownloadButton().Visibility(Visibility::Collapsed);
+        if(prepared)
+        {
+            SetComponentProgress(L"正在交接安装程序…",1);
+            PostMessageW(WindowHandle(),WM_CLOSE,0,0);
+            co_return;
+        }
+        m_operationBusy=false;
+        ComponentProgress().Visibility(Visibility::Collapsed);
+        m_reShadeRetryBlocked=false;
+        UpdateButtonStates();
+        if(control->Cancelled()){SetStatus(L"下载已取消。");co_return;}
+        co_await ShowMessageAsync(L"更新失败",L"更新未完成："+error);
     }
 
     void MainWindow::OnOpenDataDirectoryClick(IInspectable const&, RoutedEventArgs const&)
