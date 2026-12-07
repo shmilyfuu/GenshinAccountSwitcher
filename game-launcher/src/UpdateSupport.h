@@ -6,6 +6,7 @@
 #include <optional>
 #include <string>
 #include <windows.h>
+#include "LauncherCore.h"
 
 namespace gas::updates
 {
@@ -15,7 +16,7 @@ namespace gas::updates
     {
         Kind kind{ Kind::Manager };
         std::wstring tag, name, url, checksumUrl, digest;
-        bool mirror{ false };
+        UpdateSource source{ UpdateSource::GitHub };
     };
 
     // A negative fraction denotes an indeterminate operation.
@@ -46,7 +47,7 @@ namespace gas::updates
     void RemoveFinishedStage(std::filesystem::path const& stage) noexcept;
     int CompareVersions(std::wstring const& left, std::wstring const& right);
     std::optional<Package> FindPackage(Kind kind, std::wstring const& exactTag = {}, bool allowTest = false, Progress const& progress = {},
-                                       bool preferGitCode = false, DownloadControl* control = nullptr);
+                                       UpdateSource source = UpdateSource::GitHub, DownloadControl* control = nullptr);
     std::wstring PackageDigest(Package const&, DownloadControl* control = nullptr);
     std::wstring Sha256(std::filesystem::path const& file);
     void DownloadVerified(Package const& package, std::filesystem::path const& archive,

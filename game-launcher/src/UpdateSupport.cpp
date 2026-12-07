@@ -46,7 +46,7 @@ namespace gas::updates
             return Version{std::stoul(m[1]),std::stoul(m[2]),std::stoul(m[3]),m[4].matched?0:1,m[5].matched?std::stoul(m[5]):0};
         }
 
-        bool TestTag(std::wstring const& tag){ return tag.find(L"-test.")!=std::wstring::npos; }
+        bool TestTag(std::wstring const& tag){ auto v=ParseVersion(tag);return v&&std::get<3>(*v)==0; }
         std::wstring W(winrt::hstring const& h){return h.c_str();}
         std::wstring StringField(JsonObject const& object, wchar_t const* key)
         {
@@ -104,14 +104,19 @@ namespace gas::updates
             if(kind==Kind::Fps)return L"fps-worker.zip";
             return L"GameLauncher-Windows-x64.zip";
         }
-        std::wstring GitCodeAsset(std::wstring const& releaseTag,std::wstring const& name)
+        std::wstring MirrorBase(UpdateSource source)
         {
-            return L"https://gitcode.com/Ethanshmily/software-releases/releases/download/"+releaseTag+L"/"+name;
+            return source==UpdateSource::CNB?L"https://cnb.cool/ethanshmily/github-mirror/-/releases/download/":
+                L"https://gitcode.com/Ethanshmily/software-releases/releases/download/";
         }
-        bool AllowedAsset(std::wstring const& url,bool mirror)
+        std::wstring MirrorAsset(UpdateSource source,std::wstring const& releaseTag,std::wstring const& name)
         {
-            return mirror?url.starts_with(L"https://gitcode.com/Ethanshmily/software-releases/releases/download/"):
-                url.starts_with(L"https://github.com/");
+            return MirrorBase(source)+releaseTag+L"/"+name;
+        }
+        bool AllowedAsset(std::wstring const& url,UpdateSource source)
+        {
+            return source==UpdateSource::GitHub?url.starts_with(L"https://github.com/"):
+                url.starts_with(MirrorBase(source));
         }
 
         void ReadUrl(std::wstring const& url,size_t limit,ULONGLONG timeout,
@@ -197,10 +202,11 @@ namespace gas::updates
             return value;
         }
 
-        std::optional<Package> FromRelease(JsonObject const& release,Kind kind,bool mirror,bool allowTest,
+        std::optional<Package> FromRelease(JsonObject const& release,Kind kind,UpdateSource source,bool allowTest,
                                            std::wstring const& exact,DownloadControl* control)
         {
             if(control)control->Check();
+            const bool mirror=source!=UpdateSource::GitHub;
             const auto remoteTag=StringField(release,L"tag_name");
             auto tag=ComponentTag(kind,remoteTag,mirror);
             if(!ParseVersion(tag)||BoolField(release,L"draft")||StringField(release,L"release_status")==L"draft"||(!exact.empty()&&tag!=exact))
@@ -209,15 +215,15 @@ namespace gas::updates
             if(kind==Kind::Shade&&TestTag(tag))return {};
             auto name=Name(kind,tag);
             auto assets=ArrayField(release,L"assets");
-            Package p{kind,tag,name,L"",L"",L"",mirror};
+            Package p{kind,tag,name,L"",L"",L"",source};
             for(auto const& item:assets)
             {
                 auto a=item.GetObject();
                 const auto n=StringField(a,L"name");
                 if(n!=name&&n!=name+L".sha256")continue;
-                auto url=mirror?GitCodeAsset(remoteTag,n):StringField(a,L"browser_download_url");
+                auto url=mirror?MirrorAsset(source,remoteTag,n):StringField(a,L"browser_download_url");
                 if(url.empty()&&!mirror)url=StringField(a,L"browserDownloadUrl");
-                if(!AllowedAsset(url,mirror))continue;
+                if(!AllowedAsset(url,source))continue;
                 if(n==name)
                 {
                     p.url=url;
@@ -230,8 +236,9 @@ namespace gas::updates
             return p;
         }
 
-        std::optional<Package> Source(Kind kind,bool mirror,std::wstring const& exact,bool allowTest,DownloadControl* control=nullptr)
+        std::optional<Package> Source(Kind kind,UpdateSource source,std::wstring const& exact,bool allowTest,DownloadControl* control=nullptr)
         {
+            const bool mirror=source!=UpdateSource::GitHub;
             std::vector<std::pair<Version,JsonObject>> ordered;
             auto base=Api(kind)+L"/releases";
             if(mirror)
@@ -243,11 +250,11 @@ namespace gas::updates
                         throw std::runtime_error("invalid-release-tag");
                     auto name=Name(kind,exact);
                     auto remote=ReleaseTag(kind,exact,true);
-                    return Package{kind,exact,name,GitCodeAsset(remote,name),
-                        GitCodeAsset(remote,name+L".sha256"),L"",true};
+                    return Package{kind,exact,name,MirrorAsset(source,remote,name),
+                        MirrorAsset(source,remote,name+L".sha256"),L"",source};
                 }
                 auto project=kind==Kind::Shade?std::wstring(L"openhoyoshade"):std::wstring(L"game-launcher");
-                auto url=GitCodeAsset(L"manifests",project+L".json");
+                auto url=MirrorAsset(source,L"manifests",project+L".json");
                 JsonObject manifest;
                 try
                 {
@@ -291,7 +298,7 @@ namespace gas::updates
                     if(!ParseVersion(exact))throw std::runtime_error("invalid-release-tag");
                     auto value=JsonValue::Parse(winrt::to_hstring(Text(base+L"/tags/"+ReleaseTag(kind,exact,false),4*1024*1024,control)));
                     if(value.ValueType()!=JsonValueType::Object)return {};
-                    return FromRelease(value.GetObject(),kind,false,allowTest,exact,control);
+                    return FromRelease(value.GetObject(),kind,source,allowTest,exact,control);
                 }
                 auto array=JsonArray::Parse(winrt::to_hstring(Text(base+L"?per_page=100",4*1024*1024,control)));
                 for(auto const& item:array)
@@ -302,7 +309,7 @@ namespace gas::updates
             }
             std::sort(ordered.begin(),ordered.end(),[](auto const& a,auto const& b){return a.first>b.first;});
             for(auto const& [v,r]:ordered)
-                if(auto p=FromRelease(r,kind,mirror,allowTest,{},control))
+                if(auto p=FromRelease(r,kind,source,allowTest,{},control))
                 {
                     if(mirror&&p->digest.empty())throw std::runtime_error("版本清单缺少 SHA-256");
                     return p;
@@ -310,10 +317,10 @@ namespace gas::updates
             return {};
         }
 
-        std::wstring Platform(bool mirror){return mirror?L"GitCode":L"GitHub";}
+        std::wstring Platform(UpdateSource source){return source==UpdateSource::CNB?L"CNB":source==UpdateSource::GitCode?L"GitCode":L"GitHub";}
         void DownloadOne(Package const& p,fs::path const& archive,Progress const& progress,std::wstring const& requiredHash,DownloadControl* control)
         {
-            progress(L"正在获取校验文件 · "+Platform(p.mirror),-1);
+            progress(L"正在获取校验文件 · "+Platform(p.source),-1);
             std::wstring expected;
             try { expected=p.digest.empty()?Checksum(p.checksumUrl,control):p.digest; }
             catch(DownloadCancelled const&){throw;}
@@ -321,14 +328,14 @@ namespace gas::updates
             if(!HashValid(expected))throw std::runtime_error("checksum-format");
             if((!p.digest.empty()&&p.digest!=expected)||(!requiredHash.empty()&&requiredHash!=expected))
                 throw std::runtime_error("checksum-source-mismatch");
-            progress(L"正在下载 "+p.name+L" · "+Platform(p.mirror),0);
+            progress(L"正在下载 "+p.name+L" · "+Platform(p.source),0);
             {
                 std::ofstream output(archive,std::ios::binary|std::ios::trunc);
                 if(!output)throw std::runtime_error("download-open");
                 try { ReadUrl(p.url,512ull*1024*1024,600000,[&](char const* bytes,DWORD count){
                     output.write(bytes,count);
                     if(!output)throw std::runtime_error("download-write");
-                },progress,L"正在下载 · "+Platform(p.mirror),control); }
+                },progress,L"正在下载 · "+Platform(p.source),control); }
                 catch(DownloadCancelled const&){throw;}
                 catch(...){throw std::runtime_error("发行包下载失败："+Failure());}
                 output.flush();
@@ -456,14 +463,17 @@ namespace gas::updates
         return *a<*b?-1:*a>*b?1:0;
     }
 
-    std::optional<Package> FindPackage(Kind kind,std::wstring const& exactTag,bool allowTest,Progress const& progress,bool preferGitCode,DownloadControl* control)
+    std::optional<Package> FindPackage(Kind kind,std::wstring const& exactTag,bool allowTest,Progress const& progress,UpdateSource source,DownloadControl* control)
     {
         if(control)control->Check();
-        const auto platform=Platform(preferGitCode);
+        // CNB currently mirrors the manager; OpenHoYoShade uses its upstream release.
+        if(kind!=Kind::Manager&&source==UpdateSource::CNB)source=UpdateSource::GitHub;
+        const auto platform=Platform(source);
         if(progress)progress(L"正在检查 "+KindName(kind)+L" · "+platform,-1);
         try
         {
-            if(auto p=Source(kind,preferGitCode,exactTag,allowTest,control))return p;
+            if(auto p=Source(kind,source,exactTag,allowTest,control))return p;
+            if(kind==Kind::Manager&&exactTag.empty())return {};
             throw std::runtime_error("没有完整的可下载发行包");
         }
         catch(DownloadCancelled const&){throw;}
@@ -519,7 +529,7 @@ namespace gas::updates
             std::error_code ec;
             fs::remove(archive,ec);
             if(control)control->Check();
-            throw std::runtime_error(winrt::to_string(winrt::hstring(Platform(package.mirror)))+": "+error);
+            throw std::runtime_error(winrt::to_string(winrt::hstring(Platform(package.source)))+": "+error);
         }
     }
 

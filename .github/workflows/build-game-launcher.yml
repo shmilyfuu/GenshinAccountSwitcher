@@ -91,7 +91,7 @@ jobs:
           path: release/*
           if-no-files-found: error
       - name: Publish release
-        if: startsWith(github.ref, 'refs/tags/game-launcher-v') || (github.ref == 'refs/heads/feature/azur-promilia-launcher' && github.event.head_commit.message == format('Release Game Launcher {0}', steps.version.outputs.version))
+        if: startsWith(github.ref, 'refs/tags/game-launcher-v') || (github.ref == 'refs/heads/feature/azur-promilia-launcher' && (github.event.head_commit.message == format('Release Game Launcher {0}', steps.version.outputs.version) || github.event.head_commit.message == format('Release GitHub CNB Game Launcher {0}', steps.version.outputs.version)))
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
@@ -132,7 +132,7 @@ jobs:
           python3 .github/scripts/publish-game-launcher-gitcode.py
 
   cnb:
-    if: github.ref == 'refs/heads/feature/azur-promilia-launcher' && github.event.head_commit.message == format('Test CNB Game Launcher {0}', needs.build.outputs.version)
+    if: github.ref == 'refs/heads/feature/azur-promilia-launcher' && (github.event.head_commit.message == format('Test CNB Game Launcher {0}', needs.build.outputs.version) || github.event.head_commit.message == format('Release GitHub CNB Game Launcher {0}', needs.build.outputs.version))
     needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 45
@@ -155,5 +155,5 @@ jobs:
           VERSION: ${{ needs.build.outputs.version }}
         run: |
           python3 -m pip install requests
-          python3 -m py_compile .github/scripts/publish-game-launcher-cnb.py
+          python3 .github/scripts/test-publish-game-launcher-cnb.py
           python3 .github/scripts/publish-game-launcher-cnb.py

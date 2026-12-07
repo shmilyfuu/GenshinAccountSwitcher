@@ -59,7 +59,7 @@ void MainWindow::OnLoaded(IInspectable const&,RoutedEventArgs const&){
         std::stable_sort(sessions.begin(),sessions.end(),[&](auto const& a,auto const& b){return rank(a)<rank(b);});
         RestoreWindow();
         gas::updates::CleanupLegacyFiles(root);
-        Navigation().IsPaneOpen(prefs.paneOpen);DownloadSource().SelectedIndex(prefs.preferGitCode?1:0);TestUpdates().IsOn(prefs.allowTestUpdates);AppVersion().Text(gas::kAppVersion);
+        Navigation().IsPaneOpen(prefs.paneOpen);DownloadSource().SelectedIndex(static_cast<int>(prefs.updateSource));TestUpdates().IsOn(prefs.allowTestUpdates);AppVersion().Text(gas::kAppVersion);
         Navigation().ItemInvoked([this](auto const&,NavigationViewItemInvokedEventArgs const& e){
             if(syncing||closing||dialogOpen||installing||profileDragging)return;
             SaveArguments();
@@ -323,19 +323,19 @@ gas::updates::Progress MainWindow::Reporter(std::shared_ptr<gas::updates::Downlo
 }
 void MainWindow::OnCancelClick(IInspectable const&,RoutedEventArgs const&){if(control&&control->Cancel()){CancelButton().IsEnabled(false);ProgressText().Text(L"正在取消…");}}
 void MainWindow::OnCheckClick(IInspectable const&,RoutedEventArgs const&){CheckAsync(true);}
-void MainWindow::OnSourceChanged(IInspectable const&,SelectionChangedEventArgs const&){if(initialized&&!syncing&&!checking&&!installing){prefs.preferGitCode=DownloadSource().SelectedIndex()==1;StorePrefs();}}
+void MainWindow::OnSourceChanged(IInspectable const&,SelectionChangedEventArgs const&){if(initialized&&!syncing&&!checking&&!installing){auto index=DownloadSource().SelectedIndex();if(index>=0&&index<=2){prefs.updateSource=static_cast<gas::UpdateSource>(index);offered.clear();StorePrefs();}}}
 void MainWindow::OnTestUpdatesToggled(IInspectable const&,RoutedEventArgs const&){if(initialized&&!syncing&&!checking&&!installing&&!closing){prefs.allowTestUpdates=TestUpdates().IsOn();offered.clear();StorePrefs();}}
 fire_and_forget MainWindow::CheckAsync(bool manual){
     auto self=get_strong();if(!initialized||checking||installing||closing||dialogOpen)co_return;
     checking=true;auto c=std::make_shared<gas::updates::DownloadControl>();control=c;SetProgress(L"正在检查更新…",-1);RefreshState();
-    auto report=Reporter(c);bool mirror=prefs.preferGitCode;const bool allowTest=prefs.allowTestUpdates;std::optional<gas::updates::Package> app,shadePkg;std::wstring appError,shadeError;
+    auto report=Reporter(c);auto source=prefs.updateSource;const bool allowTest=prefs.allowTestUpdates;std::optional<gas::updates::Package> app,shadePkg;std::wstring appError,shadeError;
     apartment_context ui;co_await resume_background();
-    try{app=gas::updates::FindPackage(gas::updates::Kind::Manager,{},allowTest,report,mirror,c.get());}catch(...){appError=Error();}
-    if(!c->Cancelled())try{shadePkg=gas::updates::FindPackage(gas::updates::Kind::Shade,{},false,report,mirror,c.get());}catch(...){shadeError=Error();}
+    try{app=gas::updates::FindPackage(gas::updates::Kind::Manager,{},allowTest,report,source,c.get());}catch(...){appError=Error();}
+    if(!c->Cancelled())try{shadePkg=gas::updates::FindPackage(gas::updates::Kind::Shade,{},false,report,source,c.get());}catch(...){shadeError=Error();}
     co_await ui;checking=false;FinishProgress();if(closing||c->Cancelled())co_return;
     if(shadePkg)latestShade=shadePkg;
     bool newer=app&&gas::updates::CompareVersions(app->tag,gas::kAppVersion)>0;
-    std::wstring message=app?(newer?L"可用版本："+app->tag:L"管理器已是最新版本"):L"管理器版本检查失败："+appError;
+    std::wstring message=app?(newer?L"可用版本："+app->tag:L"管理器已是最新版本"):(appError.empty()?(allowTest?L"当前来源暂无可用版本":L"当前来源暂无正式版"):L"管理器版本检查失败："+appError);
     message+=shadePkg?L"\nOpenHoYoShade 可用版本："+shadePkg->tag:L"\nOpenHoYoShade 版本检查失败："+shadeError;
     if(newer&&!RunningOrLaunching()&&!dialogOpen&&(manual||offered!=app->tag)){
         offered=app->tag;if(co_await Dialog(L"发现新版本",L"当前版本："+std::wstring(gas::kAppVersion)+L"\n"+message+L"\n更新完成后将重新启动管理器。",L"更新"))UpdateAsync(*app);
@@ -365,10 +365,10 @@ fire_and_forget MainWindow::InstallAsync(){
     if(!target->profile.injector.empty()&&!(co_await Dialog(L"维护当前框架",L"安装目标："+gas::Injector(root,target->profile).parent_path().wstring(),L"继续")))co_return;
     if(closing||target->busy()||gas::TargetRunning(target->profile.game))co_return;
     installing=true;target->stop();
-    auto c=std::make_shared<gas::updates::DownloadControl>();control=c;auto report=Reporter(c);auto r=root;auto dir=gas::Injector(root,target->profile).parent_path();auto mirror=prefs.preferGitCode;
+    auto c=std::make_shared<gas::updates::DownloadControl>();control=c;auto report=Reporter(c);auto r=root;auto dir=gas::Injector(root,target->profile).parent_path();auto source=prefs.updateSource;
     SetProgress(L"正在获取 OpenHoYoShade…",-1);RefreshState();
     shade::Result result{false,L"下载失败"};apartment_context ui;co_await resume_background();
-    try{auto p=gas::updates::FindPackage(gas::updates::Kind::Shade,{},false,report,mirror,c.get());if(p)result=shade::install(r,dir,*p,report,c.get());}catch(...){result.detail=Error();}
+    try{auto p=gas::updates::FindPackage(gas::updates::Kind::Shade,{},false,report,source,c.get());if(p)result=shade::install(r,dir,*p,report,c.get());}catch(...){result.detail=Error();}
     co_await ui;installing=false;FinishProgress();
     if(result.ok){try{target->status=gas::PrepareIni(root,target->profile);result.detail+=L"\n"+target->status;}catch(...){target->status=L"ReShade.ini 检查失败："+Error();result.detail+=L"\n"+target->status;gas::Log(root,target->profile,target->status);}}
     target->changeAuto();RefreshFields();RefreshState();if(!c->Cancelled()&&!closing)co_await Dialog(result.ok?L"安装完成":L"安装失败",result.detail);
