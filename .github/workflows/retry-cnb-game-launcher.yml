@@ -5,6 +5,7 @@ on:
     paths:
       - '.github/workflows/retry-cnb-game-launcher.yml'
       - '.github/scripts/publish-game-launcher-cnb.py'
+      - '.github/scripts/test-publish-game-launcher-cnb.py'
   workflow_dispatch:
     inputs:
       run_id:
@@ -39,5 +40,5 @@ jobs:
           VERSION: ${{ inputs.version || 'v0.3.6-test.1' }}
         run: |
           python3 -m pip install requests
-          python3 -m py_compile .github/scripts/publish-game-launcher-cnb.py
+          python3 .github/scripts/test-publish-game-launcher-cnb.py
           python3 .github/scripts/publish-game-launcher-cnb.py

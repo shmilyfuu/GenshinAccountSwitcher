@@ -6,6 +6,7 @@ import re
 import subprocess
 import tempfile
 import time
+import traceback
 from pathlib import Path
 from urllib.parse import quote, urljoin, urlsplit
 
@@ -39,7 +40,7 @@ def api(method, path, *, data=None, params=None, allowed=(200,), operation="requ
         raise RuntimeError("CNB API network error") from None
     if r.status_code not in allowed:
         detail = ""
-        if operation in ("repository metadata", "branch list", "release creation"):
+        if operation in ("release list", "release detail", "release creation", "asset upload URL"):
             try:
                 payload = r.json()
                 if isinstance(payload, dict):
@@ -67,6 +68,8 @@ def api(method, path, *, data=None, params=None, allowed=(200,), operation="requ
 def releases():
     for page in range(1, 101):
         batch = api("GET", f"/{REPO}/-/releases", params={"page": page, "page_size": 50}, operation="release list")
+        if batch is None:
+            return
         if not isinstance(batch, list):
             raise RuntimeError("Invalid CNB release list")
         yield from batch
@@ -77,6 +80,23 @@ def releases():
 
 def find_release(tag):
     return next((r for r in releases() if r.get("tag_name") == tag), None)
+
+
+def asset_names(release):
+    assets = release.get("assets")
+    if assets is None:
+        return set()
+    if not isinstance(assets, list) or any(not isinstance(a, dict) for a in assets):
+        raise RuntimeError("Invalid CNB release asset list")
+    return {a["name"] for a in assets if isinstance(a.get("name"), str)}
+
+
+def release_detail(release):
+    rid = quote(str(release["id"]), safe="")
+    detail = api("GET", f"/{REPO}/-/releases/{rid}", operation="release detail")
+    if not isinstance(detail, dict) or str(detail.get("id")) != str(release["id"]):
+        raise RuntimeError("Invalid CNB release detail")
+    return detail
 
 
 def resolve_target():
@@ -108,7 +128,10 @@ def get_release(tag, title, pre=False):
         })
     if not isinstance(release, dict) or not release.get("id") or release.get("draft"):
         raise RuntimeError("Invalid CNB release")
-    log(f"CNB release ready: {tag}; id={release['id']}")
+    release = release_detail(release)
+    if release.get("tag_name") != tag or release.get("draft"):
+        raise RuntimeError("CNB release identity mismatch")
+    log(f"CNB release ready: {tag}; id={release['id']}; assets={len(asset_names(release))}; asset field={type(release.get('assets')).__name__}")
     return release
 
 
@@ -154,17 +177,24 @@ def upload(release, tag, path, overwrite=False):
             signed = api("POST", f"/{REPO}/-/releases/{rid}/asset-upload-url", allowed=(201,), operation="asset upload URL",
                          data={"asset_name": path.name, "size": path.stat().st_size,
                                "overwrite": overwrite, "ttl": 0})
+            if not isinstance(signed, dict) or not all(isinstance(signed.get(k), str) and signed[k] for k in ("upload_url", "verify_url")):
+                raise RuntimeError("CNB upload URL response lacks required fields")
             url = signed["upload_url"]
             confirmation = urljoin(API + "/", signed["verify_url"])
-            if urlsplit(url).scheme != "https" or urlsplit(confirmation).scheme != "https" or urlsplit(confirmation).netloc != "api.cnb.cool":
+            parsed_upload = urlsplit(url)
+            if parsed_upload.scheme != "https" or not parsed_upload.hostname or parsed_upload.username or parsed_upload.password or urlsplit(confirmation).scheme != "https" or urlsplit(confirmation).netloc != "api.cnb.cool":
                 raise RuntimeError("Invalid signed upload or confirmation origin")
             log(f"Uploading {path.name}: {path.stat().st_size} bytes; attempt {attempt}/3; "
                 f"authorization expires_in_sec={signed.get('expires_in_sec')}")
-            result = subprocess.run(
-                ["curl", "--silent", "--output", os.devnull, "--connect-timeout", "20",
-                 "--max-time", "900", "--upload-file", str(path), "--write-out",
-                 "%{http_code} %{size_upload} %{speed_upload} %{time_total}", "--url", url],
-                capture_output=True, text=True, timeout=910)
+            # CNB-hosted upload endpoints accept Bearer authentication. Never send
+            # the access token to a separate presigned object-storage host.
+            args = ["curl", "--silent", "--output", os.devnull, "--connect-timeout", "20",
+                    "--max-time", "900", "--request", "PUT", "--upload-file", str(path),
+                    "--write-out", "%{http_code} %{size_upload} %{speed_upload} %{time_total}"]
+            if parsed_upload.netloc in ("api.cnb.cool", "cnb.cool"):
+                args += ["--header", "Authorization: Bearer " + TOKEN]
+            args += ["--url", url]
+            result = subprocess.run(args, capture_output=True, text=True, timeout=910)
             fields = result.stdout.strip().split()
             if len(fields) == 4:
                 try:
@@ -189,7 +219,7 @@ def upload(release, tag, path, overwrite=False):
             log(str(e) if isinstance(e, RuntimeError) else f"Upload failure: {type(e).__name__}")
             if not overwrite:
                 current = find_release(tag)
-                if current and any(a.get("name") == path.name for a in current.get("assets", [])):
+                if current and path.name in asset_names(release_detail(current)):
                     verify(tag, path, expected)
                     return
             if attempt == 3:
@@ -213,8 +243,9 @@ def main():
     release = get_release(TAG, "游戏启动管理器 " + VERSION, pre)
     if bool(release.get("prerelease")) != pre:
         raise RuntimeError("Release prerelease state mismatch")
-    existing = {a.get("name") for a in release.get("assets", [])}
-    for name in NAMES:
+    existing = asset_names(release)
+    # Verify the small checksum attachment first, before transferring the ZIP.
+    for name in reversed(NAMES):
         if name in existing:
             verify(TAG, ROOT / name, expected[name])
         else:
@@ -227,7 +258,8 @@ def main():
     with tempfile.TemporaryDirectory() as tmp:
         index = Path(tmp) / index_name
         entries = []
-        if any(a.get("name") == index_name for a in index_release.get("assets", [])):
+        index_exists = index_name in asset_names(index_release)
+        if index_exists:
             public_download("manifests", index_name, index, 4 * 1024 * 1024)
             manifest = json.loads(index.read_bytes())
             if manifest.get("schema") != 1 or manifest.get("project") != PROJECT:
@@ -246,7 +278,7 @@ def main():
             log("CNB manifest unchanged")
         else:
             index.write_bytes(content)
-            upload(index_release, "manifests", index, overwrite=previous is not None or any(a.get("name") == index_name for a in index_release.get("assets", [])))
+            upload(index_release, "manifests", index, overwrite=index_exists)
     log(f"CNB release and manifest verified: {TAG}")
 
 
@@ -255,4 +287,7 @@ if __name__ == "__main__":
         main()
     except Exception as e:
         log(str(e) if isinstance(e, RuntimeError) else f"Unexpected {type(e).__name__}")
+        for frame in traceback.extract_tb(e.__traceback__):
+            if Path(frame.filename).name == Path(__file__).name:
+                log(f"Failure location: {frame.name}:{frame.lineno}")
         raise SystemExit(1) from None
