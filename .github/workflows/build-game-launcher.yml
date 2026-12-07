@@ -130,3 +130,29 @@ jobs:
         run: |
           python3 -m pip install requests
           python3 .github/scripts/publish-game-launcher-gitcode.py
+
+  cnb:
+    if: github.ref == 'refs/heads/feature/azur-promilia-launcher' && github.event.head_commit.message == format('Test CNB Game Launcher {0}', needs.build.outputs.version)
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    concurrency:
+      group: cnb-game-launcher-publish
+      cancel-in-progress: false
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: GameLauncher-Windows-x64
+          path: release
+      - name: Push and verify CNB release
+        env:
+          CNB_TOKEN: ${{ secrets.CNB_TOKEN }}
+          CNB_REPO: ${{ vars.CNB_REPO }}
+          CNB_BRANCH: ${{ vars.CNB_BRANCH }}
+          VERSION: ${{ needs.build.outputs.version }}
+        run: |
+          python3 -m pip install requests
+          python3 .github/scripts/publish-game-launcher-cnb.py

@@ -1,0 +1,223 @@
+"""Publish verified Game Launcher assets to a public CNB release repository."""
+import hashlib
+import json
+import os
+import re
+import subprocess
+import tempfile
+import time
+from pathlib import Path
+from urllib.parse import quote, urljoin, urlsplit
+
+import requests
+
+API = "https://api.cnb.cool"
+TOKEN = os.environ.get("CNB_TOKEN", "")
+REPO = os.environ.get("CNB_REPO", "").strip().removeprefix("https://cnb.cool/").rstrip("/").removesuffix(".git")
+BRANCH = os.environ.get("CNB_BRANCH", "").strip() or "main"
+VERSION = os.environ.get("VERSION", "")
+PROJECT = "game-launcher"
+TAG = PROJECT + "-" + VERSION
+NAMES = ("GameLauncher-Windows-x64.zip", "GameLauncher-Windows-x64.zip.sha256")
+ROOT = Path("release")
+
+
+def log(message):
+    print(message, flush=True)
+
+
+def api(method, path, *, data=None, params=None, allowed=(200,)):
+    url = urljoin(API + "/", path)
+    parsed = urlsplit(url)
+    if parsed.scheme != "https" or parsed.netloc != "api.cnb.cool":
+        raise RuntimeError("Unexpected CNB API origin")
+    try:
+        r = requests.request(method, url, headers={"Authorization": "Bearer " + TOKEN,
+                             "Accept": "application/json"}, json=data, params=params,
+                             timeout=(20, 90), allow_redirects=False)
+    except requests.RequestException:
+        raise RuntimeError("CNB API network error") from None
+    if r.status_code not in allowed:
+        raise RuntimeError(f"CNB API {method}: HTTP {r.status_code}")
+    if not r.content:
+        return None
+    try:
+        return r.json()
+    except ValueError:
+        if method == "POST" and r.status_code in (200, 201, 204):
+            return None
+        raise RuntimeError("Invalid CNB API response") from None
+
+
+def releases():
+    for page in range(1, 101):
+        batch = api("GET", f"/{REPO}/-/releases", params={"page": page, "page_size": 50})
+        if not isinstance(batch, list):
+            raise RuntimeError("Invalid CNB release list")
+        yield from batch
+        if len(batch) < 50:
+            return
+    raise RuntimeError("CNB release pagination limit exceeded")
+
+
+def find_release(tag):
+    return next((r for r in releases() if r.get("tag_name") == tag), None)
+
+
+def get_release(tag, title, pre=False):
+    release = find_release(tag)
+    if release is None:
+        release = api("POST", f"/{REPO}/-/releases", allowed=(201,), data={
+            "tag_name": tag, "target_commitish": BRANCH, "name": title,
+            "body": "Verified release assets from GitHub Actions.",
+            "draft": False, "prerelease": pre, "make_latest": "false",
+        })
+    if not isinstance(release, dict) or not release.get("id") or release.get("draft"):
+        raise RuntimeError("Invalid CNB release")
+    return release
+
+
+def sha(path):
+    with path.open("rb") as f:
+        return hashlib.file_digest(f, "sha256").hexdigest()
+
+
+def public_url(tag, name):
+    return f"https://cnb.cool/{REPO}/-/releases/download/{quote(tag, safe='')}/{quote(name, safe='')}"
+
+
+def public_download(tag, name, target, limit):
+    try:
+        with requests.get(public_url(tag, name), stream=True, timeout=(20, 120)) as r:
+            if r.status_code != 200:
+                raise RuntimeError(f"Anonymous download HTTP {r.status_code}: {name}")
+            total = 0
+            with target.open("wb") as f:
+                for chunk in r.iter_content(1024 * 1024):
+                    total += len(chunk)
+                    if total > limit:
+                        raise RuntimeError(f"Anonymous download exceeds expected size: {name}")
+                    f.write(chunk)
+    except requests.RequestException:
+        raise RuntimeError(f"Anonymous download network error: {name}") from None
+
+
+def verify(tag, path, expected):
+    with tempfile.TemporaryDirectory() as tmp:
+        target = Path(tmp) / path.name
+        public_download(tag, path.name, target, path.stat().st_size)
+        if sha(target) != expected:
+            raise RuntimeError(f"Anonymous download digest mismatch: {path.name}")
+    log(f"Anonymous SHA-256 verified: {path.name}")
+
+
+def upload(release, tag, path, overwrite=False):
+    rid = quote(str(release["id"]), safe="")
+    expected = sha(path)
+    for attempt in range(1, 4):
+        try:
+            signed = api("POST", f"/{REPO}/-/releases/{rid}/asset-upload-url", allowed=(201,),
+                         data={"asset_name": path.name, "size": path.stat().st_size,
+                               "overwrite": overwrite, "ttl": 0})
+            url = signed["upload_url"]
+            confirmation = urljoin(API + "/", signed["verify_url"])
+            if urlsplit(url).scheme != "https" or urlsplit(confirmation).netloc != "api.cnb.cool":
+                raise RuntimeError("Invalid signed upload or confirmation origin")
+            log(f"Uploading {path.name}: {path.stat().st_size} bytes; attempt {attempt}/3; "
+                f"authorization expires_in_sec={signed.get('expires_in_sec')}")
+            result = subprocess.run(
+                ["curl", "--silent", "--output", os.devnull, "--connect-timeout", "20",
+                 "--max-time", "900", "--upload-file", str(path), "--write-out",
+                 "%{http_code} %{size_upload} %{speed_upload} %{time_total}", "--url", url],
+                capture_output=True, text=True, timeout=910)
+            fields = result.stdout.strip().split()
+            if len(fields) == 4:
+                try:
+                    code, sent, speed, elapsed = map(float, fields)
+                    log(f"Upload metrics: HTTP {int(code)}, {int(sent)} bytes, "
+                        f"{speed / 1024:.1f} KiB/s, {elapsed:.1f}s")
+                except (ValueError, OverflowError):
+                    pass
+            if result.returncode or not fields or fields[0] not in ("200", "201", "204"):
+                raise RuntimeError(f"CNB upload failed: curl exit {result.returncode}")
+            api("POST", confirmation, params={"ttl": 0}, allowed=(200, 201, 204))
+            log(f"CNB upload confirmed: {path.name}")
+            for check in range(4):
+                try:
+                    verify(tag, path, expected)
+                    return
+                except RuntimeError:
+                    if check == 3:
+                        raise
+                    time.sleep(3)
+        except (RuntimeError, subprocess.TimeoutExpired, KeyError) as e:
+            log(str(e) if isinstance(e, RuntimeError) else f"Upload failure: {type(e).__name__}")
+            if not overwrite:
+                current = find_release(tag)
+                if current and any(a.get("name") == path.name for a in current.get("assets", [])):
+                    verify(tag, path, expected)
+                    return
+            if attempt == 3:
+                raise RuntimeError(f"CNB upload failed after three attempts: {path.name}") from None
+            time.sleep(attempt * 5)
+
+
+def main():
+    if not TOKEN:
+        raise RuntimeError("CNB_TOKEN is missing")
+    if not re.fullmatch(r"[A-Za-z0-9_.-]+(?:/[A-Za-z0-9_.-]+)+", REPO) or any(
+            part in (".", "..") for part in REPO.split("/")):
+        raise RuntimeError("CNB_REPO repository variable is missing or invalid; use org/repo")
+    if not re.fullmatch(r"v\d+\.\d+\.\d+(?:-test\.\d+)?", VERSION):
+        raise RuntimeError("Invalid VERSION")
+    expected = {name: sha(ROOT / name) for name in NAMES}
+    sidecar = (ROOT / NAMES[1]).read_text(encoding="utf-8-sig").split()[0].lower()
+    if sidecar != expected[NAMES[0]]:
+        raise RuntimeError("Source checksum mismatch")
+    pre = "-test." in VERSION
+    release = get_release(TAG, "游戏启动管理器 " + VERSION, pre)
+    if bool(release.get("prerelease")) != pre:
+        raise RuntimeError("Release prerelease state mismatch")
+    existing = {a.get("name") for a in release.get("assets", [])}
+    for name in NAMES:
+        if name in existing:
+            verify(TAG, ROOT / name, expected[name])
+        else:
+            upload(release, TAG, ROOT / name)
+    record = {"tag_name": TAG, "prerelease": pre, "draft": False,
+              "assets": [{"name": n, "digest": "sha256:" + expected[n],
+                          "size": (ROOT / n).stat().st_size} for n in sorted(NAMES)]}
+    index_release = get_release("manifests", "Software release manifests")
+    index_name = PROJECT + ".json"
+    with tempfile.TemporaryDirectory() as tmp:
+        index = Path(tmp) / index_name
+        entries = []
+        if any(a.get("name") == index_name for a in index_release.get("assets", [])):
+            public_download("manifests", index_name, index, 4 * 1024 * 1024)
+            manifest = json.loads(index.read_bytes())
+            if manifest.get("schema") != 1 or manifest.get("project") != PROJECT:
+                raise RuntimeError("Existing manifest schema mismatch")
+            entries = manifest["releases"]
+            if not isinstance(entries, list):
+                raise RuntimeError("Invalid existing manifest release list")
+        previous = next((entry for entry in entries if entry["tag_name"] == TAG), None)
+        if previous is not None and previous != record:
+            raise RuntimeError("Immutable release record changed")
+        entries = [entry for entry in entries if entry["tag_name"] != TAG] + [record]
+        entries.sort(key=lambda entry: entry["tag_name"])
+        content = (json.dumps({"schema": 1, "project": PROJECT, "releases": entries},
+                              ensure_ascii=False, indent=2) + "\n").encode()
+        if index.exists() and index.read_bytes() == content:
+            log("CNB manifest unchanged")
+        else:
+            index.write_bytes(content)
+            upload(index_release, "manifests", index, overwrite=True)
+    log(f"CNB release and manifest verified: {TAG}")
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except Exception as e:
+        log(str(e) if isinstance(e, RuntimeError) else f"Unexpected {type(e).__name__}")
+        raise SystemExit(1) from None
