@@ -80,17 +80,9 @@ jobs:
           & ./game-launcher/src/VerifyRuntime.ps1 -PackageRoot $layout
           New-Item release -ItemType Directory -Force | Out-Null
           # The original updater requires a resource index at the package root.
-          # Keep prerelease packages compatible with test.2; official packages carry the legacy resource index.
           $version = '${{ steps.version.outputs.version }}'
           if ($version -notlike '*-test.*') { Copy-Item "$layout/app/resources.pri" "$layout/resources.pri" }
           Compress-Archive -Path "$layout/*" -DestinationPath 'release/GameLauncher-Windows-x64.zip' -Force
-          if ($version -like '*-test.*') {
-            Copy-Item "$layout/app/resources.pri" "$layout/resources.pri"
-            Compress-Archive -Path "$layout/*" -DestinationPath 'release/GameLauncher-Legacy-Migration-test.zip' -Force
-            Remove-Item "$layout/resources.pri"
-            $legacyHash = (Get-FileHash 'release/GameLauncher-Legacy-Migration-test.zip' -Algorithm SHA256).Hash.ToLowerInvariant()
-            "$legacyHash  GameLauncher-Legacy-Migration-test.zip" | Set-Content -Encoding ascii 'release/GameLauncher-Legacy-Migration-test.zip.sha256'
-          }
           $hash = (Get-FileHash 'release/GameLauncher-Windows-x64.zip' -Algorithm SHA256).Hash.ToLowerInvariant()
           "$hash  GameLauncher-Windows-x64.zip" | Set-Content -Encoding ascii 'release/GameLauncher-Windows-x64.zip.sha256'
       - uses: actions/upload-artifact@v4

@@ -25,6 +25,7 @@ struct MainWindow:MainWindowT<MainWindow>{
     void OnStartClick(IInspectable const&,Microsoft::UI::Xaml::RoutedEventArgs const&);
     void OnCheckClick(IInspectable const&,Microsoft::UI::Xaml::RoutedEventArgs const&);
     void OnSourceChanged(IInspectable const&,Microsoft::UI::Xaml::Controls::SelectionChangedEventArgs const&);
+    void OnTestUpdatesToggled(IInspectable const&,Microsoft::UI::Xaml::RoutedEventArgs const&);
     void OnDataClick(IInspectable const&,Microsoft::UI::Xaml::RoutedEventArgs const&);
     void OnCancelClick(IInspectable const&,Microsoft::UI::Xaml::RoutedEventArgs const&);
 private:
