@@ -406,47 +406,41 @@ namespace gas::updates
             return files;
         }
 
-        // Apply only verified package files. The user directories are never included in this transaction.
         void ApplyFiles(fs::path const& stage,fs::path const& root,Progress const& progress)
         {
             auto extracted=stage/L"extracted";
             auto backup=stage/L"backup";
-            auto files=PackageFiles(extracted);
-            std::vector<std::pair<fs::path,fs::path>> replaced;
-            std::vector<fs::path> added;
-            replaced.reserve(files.size());added.reserve(files.size());
+            PackageFiles(extracted);
+            const auto app=root/L"app", entry=root/L"GameLauncher.exe";
+            const auto newApp=extracted/L"app", newEntry=extracted/L"GameLauncher.exe";
+            const auto oldApp=backup/L"app", oldEntry=backup/L"GameLauncher.exe";
+            RejectReparsePath(app);RejectReparsePath(entry);RejectReparsePath(backup);
+            if(!fs::is_directory(app)||!fs::is_regular_file(entry)||fs::exists(backup))
+                throw std::runtime_error("update-target");
+            fs::create_directory(backup);
+            bool appBacked=false,entryBacked=false,appInstalled=false,entryInstalled=false;
             try
             {
-                size_t done=0;
-                for(auto const& rel:files)
-                {
-                    if(GameRunning(root))throw std::runtime_error("update-game-running");
-                    auto dst=root/rel;
-                    RejectReparsePath(dst);
-                    if(fs::exists(dst))
-                    {
-                        if(!fs::is_regular_file(dst))throw std::runtime_error("update-target");
-                        auto old=backup/rel;fs::create_directories(old.parent_path());
-                        replaced.emplace_back(dst,old);
-                        fs::rename(dst,old);
-                    }
-                    else added.push_back(dst);
-                    fs::create_directories(dst.parent_path());
-                    fs::copy_file(extracted/rel,dst);
-                    progress(L"正在安装程序文件 · "+std::to_wstring(++done)+L" / "+std::to_wstring(files.size()),
-                             double(done)/double(files.size()));
-                }
+                if(GameRunning(root))throw std::runtime_error("update-game-running");
+                progress(L"正在备份程序文件…",0.1);
+                fs::rename(entry,oldEntry);entryBacked=true;
+                fs::rename(app,oldApp);appBacked=true;
+                if(GameRunning(root))throw std::runtime_error("update-game-running");
+                progress(L"正在安装程序文件…",0.5);
+                fs::rename(newApp,app);appInstalled=true;
+                fs::rename(newEntry,entry);entryInstalled=true;
+                progress(L"程序文件安装完成",1);
             }
             catch(...)
             {
-                bool failed=false;std::error_code ec;
-                for(auto const& p:added){fs::remove(p,ec);if(ec)failed=true;}
-                for(auto i=replaced.rbegin();i!=replaced.rend();++i)
-                {
-                    if(!fs::exists(i->second,ec)){if(ec)failed=true;continue;}
-                    fs::remove(i->first,ec);if(ec){failed=true;continue;}
-                    fs::rename(i->second,i->first,ec);if(ec)failed=true;
-                }
+                bool failed=false;
+                auto restore=[&](fs::path const& from,fs::path const& to){
+                    std::error_code ec;fs::rename(from,to,ec);if(ec)failed=true;
+                };
+                if(entryInstalled)restore(entry,newEntry);
+                if(appInstalled)restore(app,newApp);
+                if(appBacked)restore(oldApp,app);
+                if(entryBacked)restore(oldEntry,entry);
                 if(failed)throw std::runtime_error("update-rollback-failed");
                 throw;
             }

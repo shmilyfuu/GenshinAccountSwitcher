@@ -58,6 +58,7 @@ jobs:
           New-Item "$layout/app" -ItemType Directory -Force | Out-Null
           Copy-Item "$dist/*" "$layout/app" -Recurse -Force
           Copy-Item $bootstrap "$layout/GameLauncher.exe"
+          & ./game-launcher/src/VerifyRuntime.ps1 -PackageRoot $layout
           New-Item release -ItemType Directory -Force | Out-Null
           Compress-Archive -Path "$layout/*" -DestinationPath 'release/GameLauncher-Windows-x64.zip' -Force
           $hash = (Get-FileHash 'release/GameLauncher-Windows-x64.zip' -Algorithm SHA256).Hash.ToLowerInvariant()

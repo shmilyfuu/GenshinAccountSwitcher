@@ -226,7 +226,7 @@ fire_and_forget MainWindow::CheckAsync(bool manual){
     checking=true;auto c=std::make_shared<gas::updates::DownloadControl>();control=c;SetProgress(L"正在检查更新…",-1);RefreshState();
     auto report=Reporter(c);bool mirror=prefs.preferGitCode;std::optional<gas::updates::Package> app,shadePkg;std::wstring appError,shadeError;
     apartment_context ui;co_await resume_background();
-    try{app=gas::updates::FindPackage(gas::updates::Kind::Manager,{},false,report,mirror,c.get());}catch(...){appError=Error();}
+    try{app=gas::updates::FindPackage(gas::updates::Kind::Manager,{},std::wstring(gas::kAppVersion).find(L"-test.")!=std::wstring::npos,report,mirror,c.get());}catch(...){appError=Error();}
     if(!c->Cancelled())try{shadePkg=gas::updates::FindPackage(gas::updates::Kind::Shade,{},false,report,mirror,c.get());}catch(...){shadeError=Error();}
     co_await ui;checking=false;FinishProgress();if(closing||c->Cancelled())co_return;
     if(shadePkg)latestShade=shadePkg;
