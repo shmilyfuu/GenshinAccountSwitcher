@@ -315,13 +315,23 @@ bool MainWindow::RunningOrLaunching()const{
     return false;
 }
 void MainWindow::SetProgress(std::wstring const& s,double v){
-    ProgressText().Text(H(s));ToolTipService::SetToolTip(ProgressText(),box_value(H(s)));const bool active=bool(control);Progress().Opacity(active?1.0:0.0);Progress().IsIndeterminate(active&&v<0);if(v>=0)Progress().Value(v*100);CancelButton().Visibility(ToVisibility(active&&control->CanCancel()));CancelButton().IsEnabled(active&&control->CanCancel());
+    ProgressText().Text(H(s));
+    ToolTipService::SetToolTip(ProgressText(),box_value(H(s)));
+    const bool active=bool(control),determinate=active&&v>=0,spinning=active&&!determinate;
+    StatusSpinner().Visibility(ToVisibility(spinning));StatusSpinner().IsActive(spinning);
+    Progress().Visibility(ToVisibility(determinate));ProgressPercent().Visibility(ToVisibility(determinate));
+    if(determinate){
+        const auto percent=std::clamp(v,0.0,1.0)*100;
+        Progress().Value(percent);ProgressPercent().Text(H(std::to_wstring(static_cast<int>(std::lround(percent)))+L"%"));
+    }
+    const bool cancellable=active&&control->CanCancel();
+    CancelButton().Visibility(ToVisibility(cancellable));CancelButton().IsEnabled(cancellable);
 }
-void MainWindow::FinishProgress(){control.reset();ProgressText().Text(L"");ToolTipService::SetToolTip(ProgressText(),nullptr);Progress().IsIndeterminate(false);Progress().Opacity(0);Progress().Value(0);CancelButton().Visibility(Visibility::Collapsed);RefreshState();}
+void MainWindow::FinishProgress(){control.reset();SetProgress(L"就绪",0);Progress().Value(0);ProgressPercent().Text(L"");ToolTipService::SetToolTip(ProgressText(),nullptr);RefreshState();}
 gas::updates::Progress MainWindow::Reporter(std::shared_ptr<gas::updates::DownloadControl> const& c){
     auto queue=DispatcherQueue();auto weak=get_weak();return [queue,weak,c](std::wstring const& s,double v){queue.TryEnqueue([weak,c,s,v]{if(auto self=weak.get();self&&!self->closing&&self->control==c)self->SetProgress(s,v);});};
 }
-void MainWindow::OnCancelClick(IInspectable const&,RoutedEventArgs const&){if(control&&control->Cancel()){CancelButton().IsEnabled(false);ProgressText().Text(L"正在取消…");}}
+void MainWindow::OnCancelClick(IInspectable const&,RoutedEventArgs const&){if(control&&control->Cancel())SetProgress(L"正在取消…",-1);}
 void MainWindow::OnCheckClick(IInspectable const&,RoutedEventArgs const&){CheckAsync(true);}
 void MainWindow::RefreshSource(){const bool cnb=prefs.updateSource==gas::UpdateSource::CNB;DownloadSource().Content(box_value(cnb?L"CNB":L"GitHub"));GitHubSource().IsChecked(!cnb);CNBSource().IsChecked(cnb);}
 void MainWindow::OnSourceChanged(IInspectable const& sender,RoutedEventArgs const&){if(initialized&&!syncing&&!checking&&!installing&&!closing){auto tag=unbox_value_or<hstring>(sender.as<RadioMenuFlyoutItem>().Tag(),hstring{});prefs.updateSource=tag==L"CNB"?gas::UpdateSource::CNB:gas::UpdateSource::GitHub;offered.clear();StorePrefs();}RefreshSource();}

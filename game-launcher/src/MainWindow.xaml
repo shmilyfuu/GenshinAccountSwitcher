@@ -3,7 +3,7 @@
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
     <Grid x:Name="Root" RequestedTheme="Dark" Background="{ThemeResource ApplicationPageBackgroundThemeBrush}" Loaded="OnLoaded">
-        <Grid.RowDefinitions><RowDefinition Height="*"/><RowDefinition Height="68"/></Grid.RowDefinitions>
+        <Grid.RowDefinitions><RowDefinition Height="*"/><RowDefinition Height="32"/></Grid.RowDefinitions>
         <NavigationView x:Name="Navigation" PaneDisplayMode="Left" OpenPaneLength="168" CompactPaneLength="48"
             IsBackButtonVisible="Collapsed" IsSettingsVisible="True" IsPaneToggleButtonVisible="True"
             IsTitleBarAutoPaddingEnabled="False">
@@ -145,6 +145,14 @@
                                     <DropDownButton x:Name="DownloadSource" Grid.Column="1" Width="112" Height="32" Content="GitHub" HorizontalContentAlignment="Left" AutomationProperties.Name="下载来源">
                                         <DropDownButton.Flyout>
                                             <MenuFlyout Placement="BottomEdgeAlignedRight" ShouldConstrainToRootBounds="True">
+                                                <MenuFlyout.MenuFlyoutPresenterStyle>
+                                                    <Style TargetType="MenuFlyoutPresenter">
+                                                        <Setter Property="Background" Value="{ThemeResource SolidBackgroundFillColorTertiaryBrush}"/>
+                                                        <Setter Property="BorderBrush" Value="{ThemeResource SurfaceStrokeColorFlyoutBrush}"/>
+                                                        <Setter Property="BorderThickness" Value="1"/>
+                                                        <Setter Property="CornerRadius" Value="{ThemeResource OverlayCornerRadius}"/>
+                                                    </Style>
+                                                </MenuFlyout.MenuFlyoutPresenterStyle>
                                                 <RadioMenuFlyoutItem x:Name="GitHubSource" Text="GitHub" GroupName="DownloadSources" IsChecked="True" Tag="GitHub" Click="OnSourceChanged"/>
                                                 <RadioMenuFlyoutItem x:Name="CNBSource" Text="CNB" GroupName="DownloadSources" Tag="CNB" Click="OnSourceChanged"/>
                                             </MenuFlyout>
@@ -166,15 +174,24 @@
                 </Grid>
             </Grid>
         </NavigationView>
-        <Grid x:Name="ProgressPanel" Grid.Row="1" Padding="16,8,16,8" RowSpacing="6" VerticalAlignment="Center">
-            <Grid.RowDefinitions><RowDefinition Height="34"/><RowDefinition Height="4"/></Grid.RowDefinitions>
-            <Grid ColumnSpacing="8">
-                <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="64"/></Grid.ColumnDefinitions>
-                <TextBlock x:Name="ProgressText" TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Style="{StaticResource CaptionTextBlockStyle}"/>
-                <Button x:Name="CancelButton" Grid.Column="1" Content="取消" Width="64" Height="32" Visibility="Collapsed" Click="OnCancelClick"/>
+        <Border Grid.Row="1" BorderThickness="0,1,0,0" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}">
+            <Grid x:Name="ProgressPanel" Padding="12,0" ColumnSpacing="8" VerticalAlignment="Stretch">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+                <ProgressRing x:Name="StatusSpinner" Width="14" Height="14" IsActive="False" Visibility="Collapsed" VerticalAlignment="Center"/>
+                <TextBlock x:Name="ProgressText" Grid.Column="1" Text="就绪" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+                <ProgressBar x:Name="Progress" Grid.Column="2" Width="100" Height="4" Minimum="0" Maximum="100" IsIndeterminate="False" Visibility="Collapsed" VerticalAlignment="Center"/>
+                <TextBlock x:Name="ProgressPercent" Grid.Column="3" MinWidth="32" FontSize="12" TextAlignment="Right" VerticalAlignment="Center" Visibility="Collapsed"/>
+                <Button x:Name="CancelButton" Grid.Column="4" Width="24" Height="24" Padding="0" Background="Transparent" BorderThickness="0" VerticalAlignment="Center" Visibility="Collapsed" AutomationProperties.Name="取消" ToolTipService.ToolTip="取消" Click="OnCancelClick">
+                    <FontIcon Glyph="&#xE711;" FontSize="12"/>
+                </Button>
             </Grid>
-            <ProgressBar x:Name="Progress" Grid.Row="1" Height="4" Minimum="0" Maximum="100" IsIndeterminate="False" Opacity="0"/>
-        </Grid>
+        </Border>
         <Canvas Grid.RowSpan="2" IsHitTestVisible="False">
             <Rectangle x:Name="DropIndicator" Height="2" RadiusX="1" RadiusY="1" Fill="{ThemeResource AccentFillColorDefaultBrush}" Visibility="Collapsed"/>
         </Canvas>

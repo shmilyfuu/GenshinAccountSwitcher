@@ -211,7 +211,6 @@ namespace gas::updates
             if(!ParseVersion(tag)||BoolField(release,L"draft")||StringField(release,L"release_status")==L"draft"||(!exact.empty()&&tag!=exact))
                 return {};
             if(kind!=Kind::Shade&&!allowTest&&(TestTag(tag)||BoolField(release,L"prerelease")||StringField(release,L"release_status")==L"pre"))return {};
-            if(kind==Kind::Shade&&TestTag(tag))return {};
             auto name=Name(kind,tag);
             auto assets=ArrayField(release,L"assets");
             Package p{kind,tag,name,L"",L"",L"",source};
@@ -244,8 +243,7 @@ namespace gas::updates
             {
                 if(!exact.empty())
                 {
-                    if(!ParseVersion(exact)|| (kind==Kind::Shade&&TestTag(exact)) ||
-                        (kind!=Kind::Shade&&!allowTest&&TestTag(exact)))
+                    if(!ParseVersion(exact)||(kind!=Kind::Shade&&!allowTest&&TestTag(exact)))
                         throw std::runtime_error("invalid-release-tag");
                     auto name=Name(kind,exact);
                     auto remote=ReleaseTag(kind,exact,true);
