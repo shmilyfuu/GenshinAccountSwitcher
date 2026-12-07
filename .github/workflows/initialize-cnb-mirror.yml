@@ -1,0 +1,59 @@
+name: Initialize CNB mirror
+on:
+  push:
+    branches: [feature/azur-promilia-launcher]
+    paths:
+      - '.github/workflows/initialize-cnb-mirror.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  initialize:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    concurrency:
+      group: cnb-game-launcher-publish
+      cancel-in-progress: false
+    env:
+      CNB_TOKEN: ${{ secrets.CNB_TOKEN }}
+      CNB_REPO: ${{ vars.CNB_REPO }}
+    steps:
+      - name: Initialize empty CNB repository
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -n "$CNB_TOKEN"
+          repo="${CNB_REPO#https://cnb.cool/}"
+          repo="${repo%/}"
+          repo="${repo%.git}"
+          test "$repo" = ethanshmily/github-mirror
+          remote="https://cnb.cool/$repo"
+          tmp="$(mktemp -d)"
+          trap 'rm -rf "$tmp"' EXIT
+          cat > "$tmp/askpass" <<'EOF'
+          #!/bin/sh
+          case "$1" in
+            *Username*) printf '%s\n' cnb ;;
+            *Password*) printf '%s\n' "$CNB_TOKEN" ;;
+            *) exit 1 ;;
+          esac
+          EOF
+          chmod 700 "$tmp/askpass"
+          export GIT_ASKPASS="$tmp/askpass" GIT_TERMINAL_PROMPT=0
+          refs="$(git -c credential.helper= ls-remote --heads --tags "$remote")"
+          if [ -n "$refs" ]; then
+            echo "CNB already contains refs; initialization skipped."
+            git -c credential.helper= ls-remote --symref "$remote" HEAD
+            exit 0
+          fi
+          git init --initial-branch=main "$tmp/repo"
+          cd "$tmp/repo"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          printf '%s\n\n%s\n' '# Software releases' 'Release mirror and update manifests.' > README.md
+          git add README.md
+          git commit -m "Initialize release repository"
+          git -c credential.helper= push "$remote" HEAD:refs/heads/main
+          git -c credential.helper= ls-remote --exit-code --heads "$remote" refs/heads/main
+          echo "CNB main branch initialized."
