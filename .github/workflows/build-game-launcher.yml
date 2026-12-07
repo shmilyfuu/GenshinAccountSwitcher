@@ -76,6 +76,7 @@ jobs:
           })
           if (!$index.Count) { throw 'Legacy package index is empty' }
           ConvertTo-Json -InputObject $index -Depth 4 | Set-Content -Encoding utf8NoBOM "$layout/app/legacy-files.json"
+          & ./game-launcher/src/VerifyAppIcon.ps1 -PackageRoot $layout
           & ./game-launcher/src/VerifyRuntime.ps1 -PackageRoot $layout
           New-Item release -ItemType Directory -Force | Out-Null
           # The original updater requires a resource index at the package root.
