@@ -14,7 +14,7 @@ import requests
 API = "https://api.cnb.cool"
 TOKEN = os.environ.get("CNB_TOKEN", "")
 REPO = os.environ.get("CNB_REPO", "").strip().removeprefix("https://cnb.cool/").rstrip("/").removesuffix(".git")
-BRANCH = os.environ.get("CNB_BRANCH", "").strip() or "main"
+BRANCH = os.environ.get("CNB_BRANCH", "").strip()
 VERSION = os.environ.get("VERSION", "")
 PROJECT = "game-launcher"
 TAG = PROJECT + "-" + VERSION
@@ -26,7 +26,7 @@ def log(message):
     print(message, flush=True)
 
 
-def api(method, path, *, data=None, params=None, allowed=(200,)):
+def api(method, path, *, data=None, params=None, allowed=(200,), operation="request"):
     url = urljoin(API + "/", path)
     parsed = urlsplit(url)
     if parsed.scheme != "https" or parsed.netloc != "api.cnb.cool":
@@ -38,7 +38,22 @@ def api(method, path, *, data=None, params=None, allowed=(200,)):
     except requests.RequestException:
         raise RuntimeError("CNB API network error") from None
     if r.status_code not in allowed:
-        raise RuntimeError(f"CNB API {method}: HTTP {r.status_code}")
+        detail = ""
+        if operation in ("repository metadata", "branch list", "release creation"):
+            try:
+                payload = r.json()
+                if isinstance(payload, dict):
+                    parts = [str(payload[k]) for k in ("code", "message", "msg", "error", "error_description")
+                             if isinstance(payload.get(k), (str, int))]
+                    detail = " | ".join(parts)
+            except ValueError:
+                pass
+            detail = detail.replace(TOKEN, "[REDACTED]") if TOKEN else detail
+            detail = re.sub(r"https?://[^\s]+", "[URL]", detail)
+            detail = re.sub(r"[\r\n\x00-\x1f]", " ", detail)[:500]
+            if detail:
+                detail = ": " + detail
+        raise RuntimeError(f"CNB API {method} ({operation}): HTTP {r.status_code}{detail}")
     if not r.content:
         return None
     try:
@@ -64,11 +79,41 @@ def find_release(tag):
     return next((r for r in releases() if r.get("tag_name") == tag), None)
 
 
+def resolve_branch():
+    metadata = api("GET", f"/{REPO}", operation="repository metadata")
+    if not isinstance(metadata, dict):
+        raise RuntimeError("Invalid CNB repository metadata")
+    default = metadata.get("default_branch")
+    if not isinstance(default, str) or not default:
+        raise RuntimeError("CNB repository metadata has no default branch")
+    target = BRANCH or default
+    log(f"CNB repository default branch: {default}; release target: {target}")
+    page = 1
+    names = []
+    while True:
+        batch = api("GET", f"/{REPO}/-/git/branches",
+                    params={"page": page, "page_size": 100}, operation="branch list")
+        if not isinstance(batch, list):
+            raise RuntimeError("Invalid CNB branch list")
+        names.extend(b.get("name") for b in batch if isinstance(b, dict))
+        if target in names:
+            log(f"CNB target branch verified: {target}")
+            return target
+        if len(batch) < 100:
+            break
+        page += 1
+        if page > 100:
+            raise RuntimeError("CNB branch pagination limit exceeded")
+    raise RuntimeError("CNB release target does not exist. Initialize the repository with a commit or set CNB_BRANCH to an existing branch.")
+
+
 def get_release(tag, title, pre=False):
     release = find_release(tag)
     if release is None:
-        release = api("POST", f"/{REPO}/-/releases", allowed=(201,), data={
-            "tag_name": tag, "target_commitish": BRANCH, "name": title,
+        target = resolve_branch()
+        log(f"Creating CNB release: {tag}; target={target}; prerelease={pre}")
+        release = api("POST", f"/{REPO}/-/releases", allowed=(201,), operation="release creation", data={
+            "tag_name": tag, "target_commitish": target, "name": title,
             "body": "Verified release assets from GitHub Actions.",
             "draft": False, "prerelease": pre, "make_latest": "false",
         })
