@@ -5,9 +5,9 @@
 #include <vector>
 namespace gas {
 namespace fs=std::filesystem;
-inline constexpr wchar_t kAppVersion[]=L"v0.3.6-test.2";
+inline constexpr wchar_t kAppVersion[]=L"v0.3.6-test.3";
 struct Profile {std::wstring id,name,game,launch,args,injector,frameworkName;bool shade{},autoWait{};fs::path file;};
-enum class UpdateSource { GitHub, GitCode, CNB };
+enum class UpdateSource { GitHub, CNB };
 struct Preferences {std::wstring selected;UpdateSource updateSource{UpdateSource::GitHub};bool paneOpen{true},allowTestUpdates{std::wstring_view(kAppVersion).find(L"-test.")!=std::wstring_view::npos};std::vector<std::wstring> order;int windowX{},windowY{},windowWidth{},windowHeight{};bool maximized{};};
 fs::path Root();
 fs::path Data(fs::path const&);

@@ -104,19 +104,18 @@ namespace gas::updates
             if(kind==Kind::Fps)return L"fps-worker.zip";
             return L"GameLauncher-Windows-x64.zip";
         }
-        std::wstring MirrorBase(UpdateSource source)
+        std::wstring MirrorBase()
         {
-            return source==UpdateSource::CNB?L"https://cnb.cool/ethanshmily/github-mirror/-/releases/download/":
-                L"https://gitcode.com/Ethanshmily/software-releases/releases/download/";
+            return L"https://cnb.cool/ethanshmily/github-mirror/-/releases/download/";
         }
-        std::wstring MirrorAsset(UpdateSource source,std::wstring const& releaseTag,std::wstring const& name)
+        std::wstring MirrorAsset(std::wstring const& releaseTag,std::wstring const& name)
         {
-            return MirrorBase(source)+releaseTag+L"/"+name;
+            return MirrorBase()+releaseTag+L"/"+name;
         }
         bool AllowedAsset(std::wstring const& url,UpdateSource source)
         {
             return source==UpdateSource::GitHub?url.starts_with(L"https://github.com/"):
-                url.starts_with(MirrorBase(source));
+                url.starts_with(MirrorBase());
         }
 
         void ReadUrl(std::wstring const& url,size_t limit,ULONGLONG timeout,
@@ -221,7 +220,7 @@ namespace gas::updates
                 auto a=item.GetObject();
                 const auto n=StringField(a,L"name");
                 if(n!=name&&n!=name+L".sha256")continue;
-                auto url=mirror?MirrorAsset(source,remoteTag,n):StringField(a,L"browser_download_url");
+                auto url=mirror?MirrorAsset(remoteTag,n):StringField(a,L"browser_download_url");
                 if(url.empty()&&!mirror)url=StringField(a,L"browserDownloadUrl");
                 if(!AllowedAsset(url,source))continue;
                 if(n==name)
@@ -250,11 +249,11 @@ namespace gas::updates
                         throw std::runtime_error("invalid-release-tag");
                     auto name=Name(kind,exact);
                     auto remote=ReleaseTag(kind,exact,true);
-                    return Package{kind,exact,name,MirrorAsset(source,remote,name),
-                        MirrorAsset(source,remote,name+L".sha256"),L"",source};
+                    return Package{kind,exact,name,MirrorAsset(remote,name),
+                        MirrorAsset(remote,name+L".sha256"),L"",source};
                 }
                 auto project=kind==Kind::Shade?std::wstring(L"openhoyoshade"):std::wstring(L"game-launcher");
-                auto url=MirrorAsset(source,L"manifests",project+L".json");
+                auto url=MirrorAsset(L"manifests",project+L".json");
                 JsonObject manifest;
                 try
                 {
@@ -317,7 +316,7 @@ namespace gas::updates
             return {};
         }
 
-        std::wstring Platform(UpdateSource source){return source==UpdateSource::CNB?L"CNB":source==UpdateSource::GitCode?L"GitCode":L"GitHub";}
+        std::wstring Platform(UpdateSource source){return source==UpdateSource::CNB?L"CNB":L"GitHub";}
         void DownloadOne(Package const& p,fs::path const& archive,Progress const& progress,std::wstring const& requiredHash,DownloadControl* control)
         {
             progress(L"正在获取校验文件 · "+Platform(p.source),-1);

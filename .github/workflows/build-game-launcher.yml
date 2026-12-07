@@ -109,30 +109,8 @@ jobs:
           if ($env:GITHUB_REF.StartsWith('refs/tags/')) { $flags += '--verify-tag' }
           gh release create $tag release/GameLauncher-Windows-x64.zip release/GameLauncher-Windows-x64.zip.sha256 --title "游戏启动管理器 $version" --notes "Windows x64" @flags
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-  mirror:
-    if: startsWith(github.ref, 'refs/tags/game-launcher-v') || (github.ref == 'refs/heads/feature/azur-promilia-launcher' && github.event.head_commit.message == format('Release Game Launcher {0}', needs.build.outputs.version))
-    needs: build
-    runs-on: ubuntu-latest
-    timeout-minutes: 45
-    concurrency:
-      group: gitcode-game-launcher-publish
-      cancel-in-progress: false
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
-        with:
-          name: GameLauncher-Windows-x64
-          path: release
-      - name: Publish GitCode release
-        env:
-          GITCODE_TOKEN: ${{ secrets.GITCODE_TOKEN }}
-          VERSION: ${{ needs.build.outputs.version }}
-        run: |
-          python3 -m pip install requests
-          python3 .github/scripts/publish-game-launcher-gitcode.py
-
   cnb:
-    if: github.ref == 'refs/heads/feature/azur-promilia-launcher' && (github.event.head_commit.message == format('Test CNB Game Launcher {0}', needs.build.outputs.version) || github.event.head_commit.message == format('Release GitHub CNB Game Launcher {0}', needs.build.outputs.version))
+    if: startsWith(github.ref, 'refs/tags/game-launcher-v') || (github.ref == 'refs/heads/feature/azur-promilia-launcher' && (github.event.head_commit.message == format('Release Game Launcher {0}', needs.build.outputs.version) || github.event.head_commit.message == format('Release GitHub CNB Game Launcher {0}', needs.build.outputs.version) || github.event.head_commit.message == format('Test CNB Game Launcher {0}', needs.build.outputs.version)))
     needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 45

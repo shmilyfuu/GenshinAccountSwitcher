@@ -59,7 +59,7 @@ void MainWindow::OnLoaded(IInspectable const&,RoutedEventArgs const&){
         std::stable_sort(sessions.begin(),sessions.end(),[&](auto const& a,auto const& b){return rank(a)<rank(b);});
         RestoreWindow();
         gas::updates::CleanupLegacyFiles(root);
-        Navigation().IsPaneOpen(prefs.paneOpen);DownloadSource().SelectedIndex(static_cast<int>(prefs.updateSource));TestUpdates().IsOn(prefs.allowTestUpdates);AppVersion().Text(gas::kAppVersion);
+        Navigation().IsPaneOpen(prefs.paneOpen);RefreshSource();TestUpdates().IsOn(prefs.allowTestUpdates);AppVersion().Text(gas::kAppVersion);
         Navigation().ItemInvoked([this](auto const&,NavigationViewItemInvokedEventArgs const& e){
             if(syncing||closing||dialogOpen||installing||profileDragging)return;
             SaveArguments();
@@ -241,7 +241,7 @@ void MainWindow::RefreshState(){
     Arguments().IsEnabled(editable);ShadeEnabled().IsEnabled(editable);AutoWait().IsEnabled(s.profile.shade&&!installing&&!dialogOpen);
     StartButton().IsEnabled(!installing&&!dialogOpen&&s.stage!=gas::Stage::Running);
     StartButton().Content(box_value(s.stage==gas::Stage::Running?L"游戏运行中":s.stage==gas::Stage::Ready||s.stage==gas::Stage::Game?L"取消等待":L"启动游戏"));
-    StatusText().Text(H(s.status));
+    if(StatusText().Text()!=H(s.status)){StatusText().Text(H(s.status));ToolTipService::SetToolTip(StatusText(),box_value(H(s.status)));}
 }
 bool MainWindow::Save(gas::Profile p){
     if(!current)return false;
@@ -315,15 +315,16 @@ bool MainWindow::RunningOrLaunching()const{
     return false;
 }
 void MainWindow::SetProgress(std::wstring const& s,double v){
-    ProgressPanel().Visibility(Visibility::Visible);ProgressText().Text(H(s));Progress().IsIndeterminate(v<0);if(v>=0)Progress().Value(v*100);CancelButton().IsEnabled(control&&control->CanCancel());
+    ProgressText().Text(H(s));ToolTipService::SetToolTip(ProgressText(),box_value(H(s)));const bool active=bool(control);Progress().Opacity(active?1.0:0.0);Progress().IsIndeterminate(active&&v<0);if(v>=0)Progress().Value(v*100);CancelButton().Visibility(ToVisibility(active&&control->CanCancel()));CancelButton().IsEnabled(active&&control->CanCancel());
 }
-void MainWindow::FinishProgress(){control.reset();ProgressPanel().Visibility(Visibility::Collapsed);RefreshState();}
+void MainWindow::FinishProgress(){control.reset();ProgressText().Text(L"");ToolTipService::SetToolTip(ProgressText(),nullptr);Progress().IsIndeterminate(false);Progress().Opacity(0);Progress().Value(0);CancelButton().Visibility(Visibility::Collapsed);RefreshState();}
 gas::updates::Progress MainWindow::Reporter(std::shared_ptr<gas::updates::DownloadControl> const& c){
     auto queue=DispatcherQueue();auto weak=get_weak();return [queue,weak,c](std::wstring const& s,double v){queue.TryEnqueue([weak,c,s,v]{if(auto self=weak.get();self&&!self->closing&&self->control==c)self->SetProgress(s,v);});};
 }
 void MainWindow::OnCancelClick(IInspectable const&,RoutedEventArgs const&){if(control&&control->Cancel()){CancelButton().IsEnabled(false);ProgressText().Text(L"正在取消…");}}
 void MainWindow::OnCheckClick(IInspectable const&,RoutedEventArgs const&){CheckAsync(true);}
-void MainWindow::OnSourceChanged(IInspectable const&,SelectionChangedEventArgs const&){if(initialized&&!syncing&&!checking&&!installing){auto index=DownloadSource().SelectedIndex();if(index>=0&&index<=2){prefs.updateSource=static_cast<gas::UpdateSource>(index);offered.clear();StorePrefs();}}}
+void MainWindow::RefreshSource(){const bool cnb=prefs.updateSource==gas::UpdateSource::CNB;DownloadSource().Content(box_value(cnb?L"CNB":L"GitHub"));GitHubSource().IsChecked(!cnb);CNBSource().IsChecked(cnb);}
+void MainWindow::OnSourceChanged(IInspectable const& sender,RoutedEventArgs const&){if(initialized&&!syncing&&!checking&&!installing&&!closing){auto tag=unbox_value_or<hstring>(sender.as<RadioMenuFlyoutItem>().Tag(),hstring{});prefs.updateSource=tag==L"CNB"?gas::UpdateSource::CNB:gas::UpdateSource::GitHub;offered.clear();StorePrefs();}RefreshSource();}
 void MainWindow::OnTestUpdatesToggled(IInspectable const&,RoutedEventArgs const&){if(initialized&&!syncing&&!checking&&!installing&&!closing){prefs.allowTestUpdates=TestUpdates().IsOn();offered.clear();StorePrefs();}}
 fire_and_forget MainWindow::CheckAsync(bool manual){
     auto self=get_strong();if(!initialized||checking||installing||closing||dialogOpen)co_return;

@@ -24,7 +24,7 @@ struct MainWindow:MainWindowT<MainWindow>{
     void OnLogsClick(IInspectable const&,Microsoft::UI::Xaml::RoutedEventArgs const&);
     void OnStartClick(IInspectable const&,Microsoft::UI::Xaml::RoutedEventArgs const&);
     void OnCheckClick(IInspectable const&,Microsoft::UI::Xaml::RoutedEventArgs const&);
-    void OnSourceChanged(IInspectable const&,Microsoft::UI::Xaml::Controls::SelectionChangedEventArgs const&);
+    void OnSourceChanged(IInspectable const&,Microsoft::UI::Xaml::RoutedEventArgs const&);
     void OnTestUpdatesToggled(IInspectable const&,Microsoft::UI::Xaml::RoutedEventArgs const&);
     void OnDataClick(IInspectable const&,Microsoft::UI::Xaml::RoutedEventArgs const&);
     void OnCancelClick(IInspectable const&,Microsoft::UI::Xaml::RoutedEventArgs const&);
@@ -59,6 +59,7 @@ private:
     void ShowSettings();
     void RefreshFields();
     void RefreshState();
+    void RefreshSource();
     void SaveArguments();
     bool Save(gas::Profile);
     void Tick();
