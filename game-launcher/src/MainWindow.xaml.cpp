@@ -208,7 +208,7 @@ void MainWindow::RebuildNav(){
     for(auto const& s:sessions){
         NavigationViewItem item;item.Content(box_value(H(s->profile.name)));item.Tag(box_value(H(s->profile.id)));item.Icon(ExeIcon(s->profile.game));
         auto id=s->profile.id;
-        item.AddHandler(UIElement::PointerPressedEvent(),Input::PointerEventHandler([this,id](auto const&,Input::PointerRoutedEventArgs const& e){BeginProfileDrag(id,e);}),true);
+        item.AddHandler(UIElement::PointerPressedEvent(),winrt::box_value(Input::PointerEventHandler([this,id](auto const&,Input::PointerRoutedEventArgs const& e){BeginProfileDrag(id,e);})),true);
         items.Append(item);
         ToolTipService::SetToolTip(item,box_value(H(s->profile.name)));
         if(s.get()==current)Navigation().SelectedItem(item);
