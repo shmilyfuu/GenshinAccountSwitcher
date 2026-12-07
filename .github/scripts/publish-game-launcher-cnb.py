@@ -80,31 +80,18 @@ def find_release(tag):
 
 
 def resolve_branch():
-    metadata = api("GET", f"/{REPO}", operation="repository metadata")
-    if not isinstance(metadata, dict):
-        raise RuntimeError("Invalid CNB repository metadata")
-    default = metadata.get("default_branch")
-    if not isinstance(default, str) or not default:
-        raise RuntimeError("CNB repository metadata has no default branch")
+    head = api("GET", f"/{REPO}/-/git/head", operation="repository metadata")
+    if not isinstance(head, dict) or not isinstance(head.get("name"), str) or not head["name"]:
+        raise RuntimeError("CNB HEAD does not identify a default branch")
+    default = head["name"]
     target = BRANCH or default
     log(f"CNB repository default branch: {default}; release target: {target}")
-    page = 1
-    names = []
-    while True:
-        batch = api("GET", f"/{REPO}/-/git/branches",
-                    params={"page": page, "page_size": 100}, operation="branch list")
-        if not isinstance(batch, list):
-            raise RuntimeError("Invalid CNB branch list")
-        names.extend(b.get("name") for b in batch if isinstance(b, dict))
-        if target in names:
-            log(f"CNB target branch verified: {target}")
-            return target
-        if len(batch) < 100:
-            break
-        page += 1
-        if page > 100:
-            raise RuntimeError("CNB branch pagination limit exceeded")
-    raise RuntimeError("CNB release target does not exist. Initialize the repository with a commit or set CNB_BRANCH to an existing branch.")
+    branch = api("GET", f"/{REPO}/-/git/branches/{quote(target, safe='')}",
+                 operation="branch list")
+    if not isinstance(branch, dict) or branch.get("name") != target or not branch.get("commit"):
+        raise RuntimeError("CNB target branch has no verified commit")
+    log(f"CNB target branch verified: {target}")
+    return target
 
 
 def get_release(tag, title, pre=False):
