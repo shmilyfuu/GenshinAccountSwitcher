@@ -814,8 +814,7 @@ namespace gas::updates
                              width,height,SWP_NOZORDER|SWP_FRAMECHANGED);
             }else SetWindowPos(hwnd,nullptr,0,0,width,height,SWP_NOMOVE|SWP_NOZORDER|SWP_FRAMECHANGED);
         }
-        gas::SetWindowIcon(window,hwnd);
-        window.Activate();
+        gas::ShowAppWindow(window);
         ApplyAsync(window,status,bar,close);
     }
 }

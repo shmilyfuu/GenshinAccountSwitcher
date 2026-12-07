@@ -28,8 +28,7 @@ namespace winrt::GameLauncher::implementation
         BOOL dark=TRUE;DwmSetWindowAttribute(hwnd,DWMWA_USE_IMMERSIVE_DARK_MODE,&dark,sizeof(dark));
         const auto dpi=GetDpiForWindow(hwnd);
         m_window.AppWindow().Resize({MulDiv(720,dpi,96),MulDiv(740,dpi,96)});
-        gas::SetWindowIcon(m_window,hwnd);
-        m_window.Activate();
+        gas::ShowAppWindow(m_window);
     }
     void App::OnRedirectedActivation(IInspectable const&,Microsoft::Windows::AppLifecycle::AppActivationArguments const&)
     {

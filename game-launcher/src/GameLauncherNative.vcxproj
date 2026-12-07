@@ -101,6 +101,7 @@
   <ItemGroup>
     <ClInclude Include="pch.h" />
     <ClInclude Include="UpdateSupport.h" />
+    <ClInclude Include="WindowIcon.h" />
     <ClInclude Include="LauncherCore.h" />
     <ClInclude Include="Session.h" />
     <ClInclude Include="component.h" />
