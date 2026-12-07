@@ -11,7 +11,9 @@
 #include <robuffer.h>
 #include <winrt/Microsoft.UI.Xaml.Media.Imaging.h>
 #include <algorithm>
-#include <winrt/Windows.ApplicationModel.DataTransfer.h>
+#include <winrt/Microsoft.UI.Xaml.Input.h>
+#include <winrt/Microsoft.UI.Input.h>
+#include <cmath>
 #include <objbase.h>
 #pragma comment(lib,"Comdlg32.lib")
 #pragma comment(lib,"Shell32.lib")
@@ -63,7 +65,7 @@ void MainWindow::OnLoaded(IInspectable const&,RoutedEventArgs const&){
         }catch(...){}
         Navigation().IsPaneOpen(prefs.paneOpen);DownloadSource().SelectedIndex(prefs.preferGitCode?1:0);AppVersion().Text(gas::kAppVersion);
         Navigation().ItemInvoked([this](auto const&,NavigationViewItemInvokedEventArgs const& e){
-            if(syncing||closing||dialogOpen||installing)return;
+            if(syncing||closing||dialogOpen||installing||profileDragging)return;
             SaveArguments();
             if(e.IsSettingsInvoked()){ShowSettings();return;}
             auto item=e.InvokedItemContainer().try_as<NavigationViewItem>();
@@ -74,6 +76,9 @@ void MainWindow::OnLoaded(IInspectable const&,RoutedEventArgs const&){
         });
         Navigation().PaneOpened([this](auto const&,auto const&){if(!syncing){prefs.paneOpen=true;StorePrefs();}});
         Navigation().PaneClosed([this](auto const&,auto const&){if(!syncing){prefs.paneOpen=false;StorePrefs();}});
+        profileDragTimer=DispatcherQueue().CreateTimer();
+        profileDragTimer.Interval(std::chrono::milliseconds(16));profileDragTimer.IsRepeating(true);
+        profileDragTimer.Tick([this](auto const&,auto const&){TrackProfileDrag();});
         RebuildNav();gas::Session* initial=nullptr;
         for(auto& s:sessions)if(s->profile.id==prefs.selected)initial=s.get();
         if(!initial&&!sessions.empty())initial=sessions.front().get();Select(initial);
@@ -82,7 +87,7 @@ void MainWindow::OnLoaded(IInspectable const&,RoutedEventArgs const&){
         timer.Tick([this](auto const&,auto const&){Tick();});timer.Start();
         updateTimer=queue.CreateTimer();updateTimer.Interval(std::chrono::hours(1));updateTimer.IsRepeating(true);
         updateTimer.Tick([this](auto const&,auto const&){CheckAsync(false);});updateTimer.Start();
-        AppWindow().Closing([this](auto const&,auto const& e){if(installing&&!handoff){e.Cancel(true);return;}SaveWindow();closing=true;if(control&&control->CanCancel())control->Cancel();if(timer)timer.Stop();if(updateTimer)updateTimer.Stop();for(auto& s:sessions)s->stop();});
+        AppWindow().Closing([this](auto const&,auto const& e){if(installing&&!handoff){e.Cancel(true);return;}EndProfileDrag();SaveWindow();closing=true;if(control&&control->CanCancel())control->Cancel();if(timer)timer.Stop();if(updateTimer)updateTimer.Stop();for(auto& s:sessions)s->stop();});
         if(!warnings.empty())SetProgress(warnings,-1);
         CheckAsync(false);
     }catch(...){syncing=false;SetProgress(L"加载配置失败："+Error(),-1);}
@@ -144,30 +149,66 @@ void MainWindow::MoveProfile(std::wstring const& from,std::wstring const& to,boo
     sessions.insert(b,std::move(moving));
     auto wasSyncing=syncing;syncing=true;RebuildNav();syncing=wasSyncing;StorePrefs();
 }
+void MainWindow::BeginProfileDrag(std::wstring const& id,Input::PointerRoutedEventArgs const& e){
+    if(closing||installing||dialogOpen||!profileDragTimer||sessions.size()<2)return;
+    if(e.Pointer().PointerDeviceType()!=Microsoft::UI::Input::PointerDeviceType::Mouse)return;
+    auto point=e.GetCurrentPoint(Root());
+    if(!point.Properties().IsLeftButtonPressed())return;
+    EndProfileDrag();
+    if(!GetCursorPos(&dragStartScreen))return;
+    draggedId=id;dragStartRoot=point.Position();profileDragTimer.Start();
+}
+void MainWindow::EndProfileDrag(){
+    if(profileDragTimer)profileDragTimer.Stop();
+    if(!draggedId.empty()){
+        for(auto const& v:Navigation().MenuItems())if(auto item=v.try_as<NavigationViewItem>();item&&unbox_value_or<hstring>(item.Tag(),hstring{})==H(draggedId))item.Opacity(1);
+    }
+    DropIndicator().Visibility(Visibility::Collapsed);
+    profileDragging=false;draggedId.clear();
+}
+void MainWindow::TrackProfileDrag(){
+    if(draggedId.empty()||closing||installing||dialogOpen||GetForegroundWindow()!=Hwnd()||(GetAsyncKeyState(VK_ESCAPE)&0x8000)){
+        EndProfileDrag();return;
+    }
+    POINT cursor{};if(!GetCursorPos(&cursor)){EndProfileDrag();return;}
+    const bool pressed=(GetAsyncKeyState(VK_LBUTTON)&0x8000)!=0;
+    const double scale=Root().XamlRoot().RasterizationScale();
+    if(scale<=0){EndProfileDrag();return;}
+    const double dx=(cursor.x-dragStartScreen.x)/scale,dy=(cursor.y-dragStartScreen.y)/scale;
+    if(!profileDragging&&std::max(std::abs(dx),std::abs(dy))>=6){
+        profileDragging=true;
+        for(auto const& v:Navigation().MenuItems())if(auto item=v.try_as<NavigationViewItem>();item&&unbox_value_or<hstring>(item.Tag(),hstring{})==H(draggedId))item.Opacity(0.55);
+    }
+    std::wstring targetId;bool after=false;
+    DropIndicator().Visibility(Visibility::Collapsed);
+    if(profileDragging){
+        const double px=dragStartRoot.X+dx,py=dragStartRoot.Y+dy;
+        for(auto const& v:Navigation().MenuItems()){
+            auto item=v.try_as<NavigationViewItem>();if(!item||item.ActualHeight()<=0||item.ActualWidth()<=0)continue;
+            auto id=W(unbox_value_or<hstring>(item.Tag(),hstring{}));if(id.empty()||id==draggedId)continue;
+            auto pos=item.TransformToVisual(Root()).TransformPoint(Windows::Foundation::Point{0,0});
+            const double pane=Navigation().IsPaneOpen()?Navigation().OpenPaneLength():Navigation().CompactPaneLength();
+            const double width=(std::min)(item.ActualWidth(),pane);
+            if(px<pos.X||px>=pos.X+width||py<pos.Y||py>=pos.Y+item.ActualHeight())continue;
+            targetId=id;after=py>=pos.Y+item.ActualHeight()/2;
+            DropIndicator().Width((std::max)(1.0,width-8));
+            Canvas::SetLeft(DropIndicator(),pos.X+4);Canvas::SetTop(DropIndicator(),pos.Y+(after?item.ActualHeight()-2:0));
+            DropIndicator().Visibility(Visibility::Visible);break;
+        }
+    }
+    if(!pressed){
+        const auto from=draggedId;
+        EndProfileDrag();
+        if(!targetId.empty())MoveProfile(from,targetId,after);
+    }
+}
 void MainWindow::RebuildNav(){
+    EndProfileDrag();
     auto items=Navigation().MenuItems();items.Clear();
     for(auto const& s:sessions){
-        NavigationViewItem item;item.Content(box_value(H(s->profile.name)));item.Tag(box_value(H(s->profile.id)));item.Icon(ExeIcon(s->profile.game));item.CanDrag(true);item.AllowDrop(true);
+        NavigationViewItem item;item.Content(box_value(H(s->profile.name)));item.Tag(box_value(H(s->profile.id)));item.Icon(ExeIcon(s->profile.game));
         auto id=s->profile.id;
-        item.DragStarting([this,id](auto const&,DragStartingEventArgs const& e){
-            if(closing||installing||dialogOpen){e.Cancel(true);return;}
-            draggedId=id;e.AllowedOperations(Windows::ApplicationModel::DataTransfer::DataPackageOperation::Move);
-            e.Data().SetText(H(id));
-        });
-        item.DragOver([this,id](auto const&,DragEventArgs const& e){
-            if(!draggedId.empty()&&draggedId!=id&&!installing&&!dialogOpen){
-                e.AcceptedOperation(Windows::ApplicationModel::DataTransfer::DataPackageOperation::Move);
-                e.Handled(true);
-            }
-        });
-        item.Drop([this,id](auto const& sender,DragEventArgs const& e){
-            if(draggedId.empty()||draggedId==id||installing||dialogOpen)return;
-            auto target=sender.template as<FrameworkElement>();
-            auto after=e.GetPosition(target).Y>target.ActualHeight()/2;
-            auto from=draggedId;draggedId.clear();e.AcceptedOperation(Windows::ApplicationModel::DataTransfer::DataPackageOperation::Move);e.Handled(true);
-            auto weak=get_weak();DispatcherQueue().TryEnqueue([weak,from,id,after]{if(auto self=weak.get())self->MoveProfile(from,id,after);});
-        });
-        item.DropCompleted([this](auto const&,DropCompletedEventArgs const&){draggedId.clear();});
+        item.AddHandler(UIElement::PointerPressedEvent(),Input::PointerEventHandler([this,id](auto const&,Input::PointerRoutedEventArgs const& e){BeginProfileDrag(id,e);}),true);
         items.Append(item);
         ToolTipService::SetToolTip(item,box_value(H(s->profile.name)));
         if(s.get()==current)Navigation().SelectedItem(item);

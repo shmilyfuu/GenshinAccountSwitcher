@@ -162,5 +162,8 @@
             </Grid>
             <ProgressBar x:Name="Progress" Minimum="0" Maximum="100" IsIndeterminate="True"/>
         </StackPanel>
+        <Canvas Grid.RowSpan="2" IsHitTestVisible="False">
+            <Rectangle x:Name="DropIndicator" Height="2" RadiusX="1" RadiusY="1" Fill="{ThemeResource AccentFillColorDefaultBrush}" Visibility="Collapsed"/>
+        </Canvas>
     </Grid>
 </Window>

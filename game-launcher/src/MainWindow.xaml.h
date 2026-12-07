@@ -1,5 +1,6 @@
 #pragma once
 #include "MainWindow.g.h"
+#include <winrt/Microsoft.UI.Xaml.Input.h>
 #include "LauncherCore.h"
 #include "Session.h"
 #include "UpdateSupport.h"
@@ -35,6 +36,10 @@ private:
     std::shared_ptr<gas::updates::DownloadControl> control;
     std::optional<gas::updates::Package> latestShade;
     std::wstring offered,draggedId;
+    Microsoft::UI::Dispatching::DispatcherQueueTimer profileDragTimer{nullptr};
+    POINT dragStartScreen{};
+    Windows::Foundation::Point dragStartRoot{};
+    bool profileDragging{};
     bool initialized{},syncing{},dialogOpen{},checking{},installing{},closing{},handoff{};
     HWND Hwnd();
     std::wstring Browse();
@@ -46,6 +51,9 @@ private:
     void RestoreWindow();
     void SaveWindow();
     void MoveProfile(std::wstring const&,std::wstring const&,bool);
+    void BeginProfileDrag(std::wstring const&,Microsoft::UI::Xaml::Input::PointerRoutedEventArgs const&);
+    void TrackProfileDrag();
+    void EndProfileDrag();
     void Select(gas::Session*);
     void ShowSettings();
     void RefreshFields();

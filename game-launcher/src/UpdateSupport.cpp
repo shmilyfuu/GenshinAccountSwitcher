@@ -690,7 +690,9 @@ namespace gas::updates
         bar.IsIndeterminate(false);
         if(success)
         {
-            bar.Value(100);status.Text(L"安装完成，正在重新启动…");
+            bar.Value(100);status.Text(L"安装完成，即将重新启动…");
+            co_await winrt::resume_after(std::chrono::seconds(2));
+            co_await ui;
             try{Launch(root/L"GameLauncher.exe",{});}
             catch(...){status.Text(L"安装完成，请手动启动游戏启动管理器。");close.IsEnabled(true);co_return;}
             close.IsEnabled(true);
