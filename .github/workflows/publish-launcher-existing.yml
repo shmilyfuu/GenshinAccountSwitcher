@@ -1,0 +1,26 @@
+name: Publish existing Game Launcher test build
+on:
+  push:
+    branches: [feature/azur-promilia-launcher]
+    paths:
+      - '.github/workflows/publish-launcher-existing.yml'
+permissions:
+  contents: write
+  actions: read
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: GameLauncher-Windows-x64
+          path: release
+          github-token: ${{ github.token }}
+          run-id: '47826205840'
+      - name: Publish verified test build
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd release
+          sha256sum -c GameLauncher-Windows-x64.zip.sha256
+          gh release create game-launcher-v0.3.6-test.1 GameLauncher-Windows-x64.zip GameLauncher-Windows-x64.zip.sha256 --repo "$GITHUB_REPOSITORY" --target 0cf3783df590c2d4e5aac1a938da06c227a50a86 --title "游戏启动管理器 v0.3.6-test.1" --notes "Windows x64" --prerelease --latest=false
