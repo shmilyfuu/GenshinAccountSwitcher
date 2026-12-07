@@ -23,9 +23,15 @@
                     <Grid ColumnSpacing="12">
                         <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                         <TextBlock x:Name="ProfileTitle" Style="{StaticResource TitleTextBlockStyle}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
-                        <Button x:Name="ProfileMenu" Grid.Column="1" AutomationProperties.Name="配置操作">
+                        <Button x:Name="ProfileMenu" Grid.Column="1" Width="36" Height="32" Padding="0" AutomationProperties.Name="配置操作">
                             <FontIcon Glyph="&#xE712;"/>
-                            <Button.Flyout><MenuFlyout>
+                            <Button.Flyout><MenuFlyout Placement="BottomEdgeAlignedRight" ShouldConstrainToRootBounds="True">
+                                <MenuFlyout.MenuFlyoutPresenterStyle><Style TargetType="MenuFlyoutPresenter">
+                                    <Setter Property="Background" Value="{ThemeResource SolidBackgroundFillColorTertiaryBrush}"/>
+                                    <Setter Property="BorderBrush" Value="{ThemeResource SurfaceStrokeColorFlyoutBrush}"/>
+                                    <Setter Property="BorderThickness" Value="1"/>
+                                    <Setter Property="CornerRadius" Value="{ThemeResource OverlayCornerRadius}"/>
+                                </Style></MenuFlyout.MenuFlyoutPresenterStyle>
                                 <MenuFlyoutItem Text="重命名" Click="OnRenameClick"/>
                                 <MenuFlyoutItem Text="删除配置" Click="OnDeleteClick"/>
                             </MenuFlyout></Button.Flyout>

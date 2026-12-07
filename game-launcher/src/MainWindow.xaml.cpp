@@ -11,6 +11,7 @@
 #include <robuffer.h>
 #include <winrt/Microsoft.UI.Xaml.Media.Imaging.h>
 #include <algorithm>
+#include <winrt/Windows.ApplicationModel.DataTransfer.h>
 #include <objbase.h>
 #pragma comment(lib,"Comdlg32.lib")
 #pragma comment(lib,"Shell32.lib")
@@ -52,6 +53,14 @@ void MainWindow::OnLoaded(IInspectable const&,RoutedEventArgs const&){
     try{
         root=gas::Root();gas::updates::CleanupFinishedUpdates(root);prefs=gas::LoadPreferences(root);
         std::wstring warnings;for(auto& p:gas::LoadProfiles(root,warnings)){if(p.frameworkName.empty()&&!gas::TargetRunning(p.game))try{auto migrated=p;gas::SaveProfile(root,migrated);p=std::move(migrated);if(p.shade&&shade::missing(gas::Injector(root,p).parent_path()).empty())try{gas::Log(root,p,gas::PrepareIni(root,p));}catch(...){gas::Log(root,p,L"ReShade.ini 检查失败："+Error());}}catch(...){warnings+=p.name+L" 框架目录迁移失败；";}AddSession(std::move(p));}
+        auto rank=[&](auto const& s){return std::find(prefs.order.begin(),prefs.order.end(),s->profile.id)-prefs.order.begin();};
+        std::stable_sort(sessions.begin(),sessions.end(),[&](auto const& a,auto const& b){return rank(a)<rank(b);});
+        RestoreWindow();
+        // A legacy-compatible package contains a second copy of the resource index for the old updater.
+        try{auto legacy=root/L"resources.pri";auto deployed=root/L"app"/L"resources.pri";
+            gas::updates::RejectReparsePath(legacy);gas::updates::RejectReparsePath(deployed);
+            if(fs::is_regular_file(legacy)&&fs::is_regular_file(deployed)&&gas::updates::Sha256(legacy)==gas::updates::Sha256(deployed))fs::remove(legacy);
+        }catch(...){}
         Navigation().IsPaneOpen(prefs.paneOpen);DownloadSource().SelectedIndex(prefs.preferGitCode?1:0);AppVersion().Text(gas::kAppVersion);
         Navigation().ItemInvoked([this](auto const&,NavigationViewItemInvokedEventArgs const& e){
             if(syncing||closing||dialogOpen||installing)return;
@@ -73,7 +82,7 @@ void MainWindow::OnLoaded(IInspectable const&,RoutedEventArgs const&){
         timer.Tick([this](auto const&,auto const&){Tick();});timer.Start();
         updateTimer=queue.CreateTimer();updateTimer.Interval(std::chrono::hours(1));updateTimer.IsRepeating(true);
         updateTimer.Tick([this](auto const&,auto const&){CheckAsync(false);});updateTimer.Start();
-        AppWindow().Closing([this](auto const&,auto const& e){if(installing&&!handoff){e.Cancel(true);return;}closing=true;if(control&&control->CanCancel())control->Cancel();if(timer)timer.Stop();if(updateTimer)updateTimer.Stop();for(auto& s:sessions)s->stop();});
+        AppWindow().Closing([this](auto const&,auto const& e){if(installing&&!handoff){e.Cancel(true);return;}SaveWindow();closing=true;if(control&&control->CanCancel())control->Cancel();if(timer)timer.Stop();if(updateTimer)updateTimer.Stop();for(auto& s:sessions)s->stop();});
         if(!warnings.empty())SetProgress(warnings,-1);
         CheckAsync(false);
     }catch(...){syncing=false;SetProgress(L"加载配置失败："+Error(),-1);}
@@ -84,7 +93,7 @@ std::wstring MainWindow::Browse(){
     return GetOpenFileNameW(&o)?std::wstring(b):std::wstring{};
 }
 void MainWindow::Open(fs::path const& p){if(p.empty())return;auto r=reinterpret_cast<INT_PTR>(ShellExecuteW(Hwnd(),L"open",p.c_str(),nullptr,nullptr,SW_SHOWNORMAL));if(r<=32)StatusText().Text(L"无法打开指定路径");}
-void MainWindow::StorePrefs(){try{gas::SavePreferences(root,prefs);}catch(...){SetProgress(L"保存软件设置失败："+Error(),-1);}}
+void MainWindow::StorePrefs(){try{prefs.order.clear();for(auto const& s:sessions)prefs.order.push_back(s->profile.id);gas::SavePreferences(root,prefs);}catch(...){SetProgress(L"保存软件设置失败："+Error(),-1);}}
 void MainWindow::AddSession(gas::Profile p){
     auto s=std::make_unique<gas::Session>(root,std::move(p));
     s->conflict=[this](gas::Session const& v){return Conflict(v);};
@@ -99,10 +108,67 @@ bool MainWindow::Conflict(gas::Session const& s)const{
     }
     return false;
 }
+void MainWindow::RestoreWindow(){
+    if(prefs.windowWidth<320||prefs.windowHeight<240)return;
+    HWND hwnd=Hwnd();if(!hwnd)return;
+    RECT rect{prefs.windowX,prefs.windowY,prefs.windowX+prefs.windowWidth,prefs.windowY+prefs.windowHeight};
+    auto monitor=MonitorFromRect(&rect,MONITOR_DEFAULTTONEAREST);MONITORINFO mi{sizeof(mi)};
+    if(!GetMonitorInfoW(monitor,&mi))return;
+    auto work=mi.rcWork;int width=(std::min)(prefs.windowWidth,static_cast<int>(work.right-work.left));
+    int height=(std::min)(prefs.windowHeight,static_cast<int>(work.bottom-work.top));
+    int x=std::clamp(prefs.windowX,static_cast<int>(work.left),static_cast<int>(work.right)-width);
+    int y=std::clamp(prefs.windowY,static_cast<int>(work.top),static_cast<int>(work.bottom)-height);
+    SetWindowPos(hwnd,nullptr,x,y,width,height,SWP_NOZORDER|SWP_NOACTIVATE);
+    if(prefs.maximized)ShowWindow(hwnd,SW_MAXIMIZE);
+}
+void MainWindow::SaveWindow(){
+    HWND hwnd=Hwnd();WINDOWPLACEMENT p{};p.length=sizeof(p);
+    if(hwnd&&GetWindowPlacement(hwnd,&p)){
+        auto rect=p.rcNormalPosition;
+        MONITORINFO mi{sizeof(mi)};if(GetMonitorInfoW(MonitorFromWindow(hwnd,MONITOR_DEFAULTTONEAREST),&mi)){
+            OffsetRect(&rect,mi.rcWork.left-mi.rcMonitor.left,mi.rcWork.top-mi.rcMonitor.top);
+        }
+        prefs.windowX=rect.left;prefs.windowY=rect.top;prefs.windowWidth=rect.right-rect.left;prefs.windowHeight=rect.bottom-rect.top;
+        prefs.maximized=p.showCmd==SW_SHOWMAXIMIZED||(p.showCmd==SW_SHOWMINIMIZED&&(p.flags&WPF_RESTORETOMAXIMIZED));
+        StorePrefs();
+    }
+}
+void MainWindow::MoveProfile(std::wstring const& from,std::wstring const& to,bool after){
+    if(from==to||closing||installing||dialogOpen)return;
+    auto a=std::find_if(sessions.begin(),sessions.end(),[&](auto const& s){return s->profile.id==from;});
+    auto b=std::find_if(sessions.begin(),sessions.end(),[&](auto const& s){return s->profile.id==to;});
+    if(a==sessions.end()||b==sessions.end())return;
+    auto moving=std::move(*a);sessions.erase(a);
+    b=std::find_if(sessions.begin(),sessions.end(),[&](auto const& s){return s->profile.id==to;});
+    if(after)++b;
+    sessions.insert(b,std::move(moving));
+    auto wasSyncing=syncing;syncing=true;RebuildNav();syncing=wasSyncing;StorePrefs();
+}
 void MainWindow::RebuildNav(){
     auto items=Navigation().MenuItems();items.Clear();
     for(auto const& s:sessions){
-        NavigationViewItem item;item.Content(box_value(H(s->profile.name)));item.Tag(box_value(H(s->profile.id)));item.Icon(ExeIcon(s->profile.game));items.Append(item);
+        NavigationViewItem item;item.Content(box_value(H(s->profile.name)));item.Tag(box_value(H(s->profile.id)));item.Icon(ExeIcon(s->profile.game));item.CanDrag(true);item.AllowDrop(true);
+        auto id=s->profile.id;
+        item.DragStarting([this,id](auto const&,DragStartingEventArgs const& e){
+            if(closing||installing||dialogOpen){e.Cancel(true);return;}
+            draggedId=id;e.AllowedOperations(Windows::ApplicationModel::DataTransfer::DataPackageOperation::Move);
+            e.Data().SetText(H(id));
+        });
+        item.DragOver([this,id](auto const&,DragEventArgs const& e){
+            if(!draggedId.empty()&&draggedId!=id&&!installing&&!dialogOpen){
+                e.AcceptedOperation(Windows::ApplicationModel::DataTransfer::DataPackageOperation::Move);
+                e.Handled(true);
+            }
+        });
+        item.Drop([this,id](auto const& sender,DragEventArgs const& e){
+            if(draggedId.empty()||draggedId==id||installing||dialogOpen)return;
+            auto target=sender.template as<FrameworkElement>();
+            auto after=e.GetPosition(target).Y>target.ActualHeight()/2;
+            auto from=draggedId;draggedId.clear();e.AcceptedOperation(Windows::ApplicationModel::DataTransfer::DataPackageOperation::Move);e.Handled(true);
+            auto weak=get_weak();DispatcherQueue().TryEnqueue([weak,from,id,after]{if(auto self=weak.get())self->MoveProfile(from,id,after);});
+        });
+        item.DropCompleted([this](auto const&,DropCompletedEventArgs const&){draggedId.clear();});
+        items.Append(item);
         ToolTipService::SetToolTip(item,box_value(H(s->profile.name)));
         if(s.get()==current)Navigation().SelectedItem(item);
     }

@@ -401,8 +401,9 @@ namespace gas::updates
             for(auto name:{L"GameLauncher.exe",L"app/GameLauncher.exe",L"app/resources.pri"})
                 if(!fs::is_regular_file(dir/name))throw std::runtime_error("update-package-layout");
             for(auto const& rel:files)
-                if(rel!=L"GameLauncher.exe"&&Lower(rel.begin()->wstring())!=L"app")
+                if(rel!=L"GameLauncher.exe"&&rel!=L"resources.pri"&&Lower(rel.begin()->wstring())!=L"app")
                     throw std::runtime_error("update-package-layout");
+            if(fs::exists(dir/L"resources.pri")&&(!fs::is_regular_file(dir/L"resources.pri")||Sha256(dir/L"resources.pri")!=Sha256(dir/L"app"/L"resources.pri")))throw std::runtime_error("update-package-layout");
             return files;
         }
 
@@ -691,7 +692,7 @@ namespace gas::updates
         {
             bar.Value(100);status.Text(L"安装完成，正在重新启动…");
             try{Launch(root/L"GameLauncher.exe",{});}
-            catch(...){status.Text(L"安装完成，请手动启动游戏启动管理器器。");close.IsEnabled(true);co_return;}
+            catch(...){status.Text(L"安装完成，请手动启动游戏启动管理器。");close.IsEnabled(true);co_return;}
             close.IsEnabled(true);
             winrt::Microsoft::UI::Xaml::Application::Current().Exit();
         }
@@ -711,7 +712,7 @@ namespace gas::updates
         auto panel=winrt::Microsoft::UI::Xaml::Markup::XamlReader::Load(LR"XAML(
 <Border xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        
+        RequestedTheme="Dark"
         Background="{ThemeResource ApplicationPageBackgroundThemeBrush}"
         Padding="24">
     <Grid RowSpacing="16">
@@ -720,14 +721,14 @@ namespace gas::updates
             <RowDefinition Height="*"/>
             <RowDefinition Height="Auto"/>
         </Grid.RowDefinitions>
-        <TextBlock Text="正在安装更新" Style="{StaticResource TitleTextBlockStyle}" FontSize="24"/>
+        <TextBlock Text="正在安装更新" Style="{StaticResource TitleTextBlockStyle}"/>
         <StackPanel Grid.Row="1" Spacing="12" VerticalAlignment="Top">
             <TextBlock x:Name="UpdateStatus" Text="正在等待程序退出…"
                        Style="{StaticResource BodyTextBlockStyle}" TextWrapping="Wrap"/>
             <ProgressBar x:Name="UpdateProgress" Minimum="0" Maximum="100" IsIndeterminate="True"/>
         </StackPanel>
         <Button x:Name="UpdateClose" Grid.Row="2" Content="关闭" MinWidth="88"
-                HorizontalAlignment="Right" IsEnabled="False"/>
+                HorizontalAlignment="Right" IsEnabled="False" Style="{StaticResource AccentButtonStyle}"/>
     </Grid>
 </Border>
 )XAML").as<Border>();
@@ -749,8 +750,15 @@ namespace gas::updates
             RECT rect{0,0,MulDiv(460,dpi,96),MulDiv(220,dpi,96)};
             AdjustWindowRectExForDpi(&rect,static_cast<DWORD>(style),FALSE,
                                     static_cast<DWORD>(GetWindowLongPtrW(hwnd,GWL_EXSTYLE)),dpi);
-            SetWindowPos(hwnd,nullptr,0,0,rect.right-rect.left,rect.bottom-rect.top,
-                         SWP_NOMOVE|SWP_NOZORDER|SWP_FRAMECHANGED);
+            MONITORINFO mi{sizeof(mi)};
+            POINT cursor{};GetCursorPos(&cursor);
+            auto monitor=MonitorFromPoint(cursor,MONITOR_DEFAULTTONEAREST);
+            const int width=rect.right-rect.left,height=rect.bottom-rect.top;
+            if(GetMonitorInfoW(monitor,&mi)){
+                auto work=mi.rcWork;
+                SetWindowPos(hwnd,nullptr,work.left+(work.right-work.left-width)/2,work.top+(work.bottom-work.top-height)/2,
+                             width,height,SWP_NOZORDER|SWP_FRAMECHANGED);
+            }else SetWindowPos(hwnd,nullptr,0,0,width,height,SWP_NOMOVE|SWP_NOZORDER|SWP_FRAMECHANGED);
         }
         window.Activate();
         ApplyAsync(window,status,bar,close);
