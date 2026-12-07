@@ -41,14 +41,25 @@ jobs:
         run: |
           msbuild .\GameLauncherNative.sln /m /p:Configuration=Release /p:Platform=x64 /v:minimal
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          msbuild .\GameLauncherBootstrap.vcxproj /m /p:Configuration=Release /p:Platform=x64 /v:minimal
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Package
         shell: pwsh
         run: |
           $dist = 'game-launcher/src/dist'
           foreach ($n in @('GameLauncher.exe','resources.pri')) { if (!(Test-Path "$dist/$n")) { throw "Missing $n" } }
           Remove-Item "$dist/*.lib","$dist/*.exp" -ErrorAction SilentlyContinue
+          $bootstrap = 'game-launcher/src/bootstrap/GameLauncher.exe'
+          if (!(Test-Path $bootstrap)) { throw 'Missing launcher entry point' }
+          foreach ($n in @('Microsoft.UI.Xaml.dll','Microsoft.WindowsAppRuntime.dll')) {
+            if (!(Test-Path "$dist/$n")) { throw "Missing runtime: $n" }
+          }
+          $layout = 'game-launcher/src/package'
+          New-Item "$layout/app" -ItemType Directory -Force | Out-Null
+          Copy-Item "$dist/*" "$layout/app" -Recurse -Force
+          Copy-Item $bootstrap "$layout/GameLauncher.exe"
           New-Item release -ItemType Directory -Force | Out-Null
-          Compress-Archive -Path "$dist/*" -DestinationPath 'release/GameLauncher-Windows-x64.zip' -Force
+          Compress-Archive -Path "$layout/*" -DestinationPath 'release/GameLauncher-Windows-x64.zip' -Force
           $hash = (Get-FileHash 'release/GameLauncher-Windows-x64.zip' -Algorithm SHA256).Hash.ToLowerInvariant()
           "$hash  GameLauncher-Windows-x64.zip" | Set-Content -Encoding ascii 'release/GameLauncher-Windows-x64.zip.sha256'
       - uses: actions/upload-artifact@v4

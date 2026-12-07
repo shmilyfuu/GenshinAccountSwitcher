@@ -12,7 +12,10 @@ Windows x64 · WinUI 3 · Windows App SDK 1.7
 
 ```
 GameLauncher.exe
-resources.pri
+app/
+  GameLauncher.exe
+  resources.pri
+  Windows App SDK 运行时文件
 data/
   configs/
   logs/
@@ -30,4 +33,4 @@ OpenHoYoShade/
 
 ## 构建
 
-使用 Visual Studio 2022、Windows App SDK 1.7 和 C++/WinRT，构建 `src/GameLauncherNative.sln` 的 Release x64 配置。
+使用 Visual Studio 2022、Windows App SDK 1.7 和 C++/WinRT，构建 `src/GameLauncherNative.sln` 和 `src/GameLauncherBootstrap.vcxproj` 的 Release x64 配置。将主程序输出目录完整复制至 `app/`，入口程序放在根目录。

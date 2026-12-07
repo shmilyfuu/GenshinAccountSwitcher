@@ -398,8 +398,11 @@ namespace gas::updates
                    first.starts_with(L".component-"))throw std::runtime_error("update-protected-path");
                 files.push_back(rel);
             }
-            for(auto name:{L"GameLauncher.exe",L"resources.pri"})
+            for(auto name:{L"GameLauncher.exe",L"app/GameLauncher.exe",L"app/resources.pri"})
                 if(!fs::is_regular_file(dir/name))throw std::runtime_error("update-package-layout");
+            for(auto const& rel:files)
+                if(rel!=L"GameLauncher.exe"&&Lower(rel.begin()->wstring())!=L"app")
+                    throw std::runtime_error("update-package-layout");
             return files;
         }
 
@@ -635,13 +638,12 @@ namespace gas::updates
             if(GameRunning(root))throw std::runtime_error("update-game-running");
             progress(L"正在准备安装程序…",-1);
             auto runner=stage/L"runner";fs::create_directory(runner);
-            for(auto const& entry:fs::directory_iterator(root))
-            {
-                if(!entry.is_regular_file())continue;
-                auto name=Lower(entry.path().filename().wstring()),ext=Lower(entry.path().extension().wstring());
-                if(name==L"gamelauncher.exe"||ext==L".dll"||ext==L".pri"||ext==L".winmd")
-                {RejectReparsePath(entry.path());fs::copy_file(entry.path(),runner/entry.path().filename());}
-            }
+            auto runtime=fs::path(ModulePath()).parent_path();
+            if(runtime!=root/L"app")throw std::runtime_error("update-runtime-layout");
+            RejectReparsePath(runtime);
+            for(auto const& entry:fs::recursive_directory_iterator(runtime))
+                RejectReparsePath(entry.path());
+            fs::copy(runtime,runner,fs::copy_options::recursive);
             Launch(runner/L"GameLauncher.exe",L"--apply-update "+std::to_wstring(GetCurrentProcessId())+L" "+std::to_wstring(fpsPid));
             return true;
         }

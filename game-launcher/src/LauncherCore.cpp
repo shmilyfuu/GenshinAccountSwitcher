@@ -13,7 +13,7 @@
 #include "component.h"
 using namespace winrt::Windows::Data::Json;
 namespace gas {
-fs::path Root(){std::wstring b(32768,L'\0');auto n=GetModuleFileNameW(nullptr,b.data(),(DWORD)b.size());if(!n||n>=b.size())throw std::runtime_error("module-path");b.resize(n);return fs::path(b).parent_path();}
+fs::path Root(){std::wstring b(32768,L'\0');auto n=GetModuleFileNameW(nullptr,b.data(),(DWORD)b.size());if(!n||n>=b.size())throw std::runtime_error("module-path");b.resize(n);auto dir=fs::path(b).parent_path();if(_wcsicmp(dir.filename().c_str(),L"app")==0&&fs::is_regular_file(dir.parent_path()/L"GameLauncher.exe"))return dir.parent_path();return dir;}
 fs::path Data(fs::path const& r){return r/L"data";}
 fs::path Framework(fs::path const& r,Profile const& p){return r/L"OpenHoYoShade"/(p.frameworkName.empty()?p.id:p.frameworkName);}
 fs::path Injector(fs::path const& r,Profile const& p){return p.injector.empty()?Framework(r,p)/L"inject.exe":fs::path(p.injector);}
