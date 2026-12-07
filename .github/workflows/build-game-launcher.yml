@@ -45,6 +45,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Package
         shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           $dist = 'game-launcher/src/dist'
           foreach ($n in @('GameLauncher.exe','resources.pri')) { if (!(Test-Path "$dist/$n")) { throw "Missing $n" } }
@@ -58,6 +60,22 @@ jobs:
           New-Item "$layout/app" -ItemType Directory -Force | Out-Null
           Copy-Item "$dist/*" "$layout/app" -Recurse -Force
           Copy-Item $bootstrap "$layout/GameLauncher.exe"
+          $legacy = Join-Path $env:RUNNER_TEMP 'game-launcher-legacy-032'
+          New-Item $legacy -ItemType Directory -Force | Out-Null
+          gh release download game-launcher-v0.3.2 --repo $env:GITHUB_REPOSITORY --pattern 'GameLauncher-Windows-x64.zip' --dir $legacy
+          if ($LASTEXITCODE -ne 0) { throw 'Legacy package download failed' }
+          $legacyZip = Join-Path $legacy 'GameLauncher-Windows-x64.zip'
+          if ((Get-FileHash $legacyZip -Algorithm SHA256).Hash.ToLowerInvariant() -ne '9b4c809f5c53794a916c88917c95d8c126463776949fb6c914d75151e3670e2d') { throw 'Legacy package digest mismatch' }
+          $legacyFiles = Join-Path $legacy 'files'
+          Expand-Archive $legacyZip $legacyFiles -Force
+          $index = @(Get-ChildItem $legacyFiles -File -Recurse | ForEach-Object {
+            $rel = [IO.Path]::GetRelativePath($legacyFiles, $_.FullName).Replace('\','/')
+            if ($rel -ne 'GameLauncher.exe' -and $rel.Split('/')[0] -notin @('app','data','components','OpenHoYoShade')) {
+              [ordered]@{ path = $rel; sha256 = (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant() }
+            }
+          })
+          if (!$index.Count) { throw 'Legacy package index is empty' }
+          ConvertTo-Json -InputObject $index -Depth 4 | Set-Content -Encoding utf8NoBOM "$layout/app/legacy-files.json"
           & ./game-launcher/src/VerifyRuntime.ps1 -PackageRoot $layout
           New-Item release -ItemType Directory -Force | Out-Null
           # The original updater requires a resource index at the package root.

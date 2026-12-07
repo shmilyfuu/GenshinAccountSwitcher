@@ -41,6 +41,7 @@ namespace gas::updates
     };
 
     void CleanupFinishedUpdates(std::filesystem::path const& root) noexcept;
+    void CleanupLegacyFiles(std::filesystem::path const& root) noexcept;
     std::filesystem::path UpdateWorkDirectory(std::filesystem::path const& root);
     void RemoveFinishedStage(std::filesystem::path const& stage) noexcept;
     int CompareVersions(std::wstring const& left, std::wstring const& right);

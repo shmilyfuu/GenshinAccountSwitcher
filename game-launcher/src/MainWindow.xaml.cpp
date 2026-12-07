@@ -58,11 +58,7 @@ void MainWindow::OnLoaded(IInspectable const&,RoutedEventArgs const&){
         auto rank=[&](auto const& s){return std::find(prefs.order.begin(),prefs.order.end(),s->profile.id)-prefs.order.begin();};
         std::stable_sort(sessions.begin(),sessions.end(),[&](auto const& a,auto const& b){return rank(a)<rank(b);});
         RestoreWindow();
-        // A legacy-compatible package contains a second copy of the resource index for the old updater.
-        try{auto legacy=root/L"resources.pri";auto deployed=root/L"app"/L"resources.pri";
-            gas::updates::RejectReparsePath(legacy);gas::updates::RejectReparsePath(deployed);
-            if(fs::is_regular_file(legacy)&&fs::is_regular_file(deployed)&&gas::updates::Sha256(legacy)==gas::updates::Sha256(deployed))fs::remove(legacy);
-        }catch(...){}
+        gas::updates::CleanupLegacyFiles(root);
         Navigation().IsPaneOpen(prefs.paneOpen);DownloadSource().SelectedIndex(prefs.preferGitCode?1:0);AppVersion().Text(gas::kAppVersion);
         Navigation().ItemInvoked([this](auto const&,NavigationViewItemInvokedEventArgs const& e){
             if(syncing||closing||dialogOpen||installing||profileDragging)return;

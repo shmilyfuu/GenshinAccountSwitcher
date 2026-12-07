@@ -1,5 +1,6 @@
 #include "pch.h"
 #include "UpdateSupport.h"
+#include "WindowIcon.h"
 #include "LauncherCore.h"
 #include <winhttp.h>
 #include <wincrypt.h>
@@ -561,6 +562,57 @@ namespace gas::updates
         catch(...){}
     }
 
+    void CleanupLegacyFiles(fs::path const& root) noexcept
+    {
+        try
+        {
+            const auto app=root/L"app";
+            RejectReparsePath(app);
+            if(fs::path(ModulePath()).parent_path()!=app||!fs::is_regular_file(app/L"GameLauncher.exe"))return;
+            const auto index=app/L"legacy-files.json";
+            RejectReparsePath(index);
+            if(!fs::is_regular_file(index)||fs::file_size(index)>1024*1024)return;
+            std::ifstream stream(index,std::ios::binary);
+            std::string json((std::istreambuf_iterator<char>(stream)),std::istreambuf_iterator<char>());
+            auto entries=JsonArray::Parse(winrt::to_hstring(json));
+            std::vector<fs::path> directories;
+            for(auto const& value:entries)
+            {
+                try
+                {
+                    auto entry=value.GetObject();
+                    fs::path rel(StringField(entry,L"path"));
+                    auto hash=Lower(StringField(entry,L"sha256"));
+                    if(rel.empty()||rel.has_root_path()||!HashValid(hash))continue;
+                    bool safe=true;
+                    for(auto const& part:rel)
+                        if(part==L"."||part==L".."||part.empty()||part.wstring().find(L':')!=std::wstring::npos)safe=false;
+                    if(!safe)continue;
+                    auto first=Lower(rel.begin()->wstring());
+                    if(first==L"app"||first==L"data"||first==L"openhoyoshade"||first==L"components"||
+                       first==L"gamelauncher.exe"||first.starts_with(L".app-update-")||first.starts_with(L".component-"))continue;
+                    auto target=root/rel;
+                    RejectReparsePath(target);
+                    if(fs::is_regular_file(target)&&Sha256(target)==hash)fs::remove(target);
+                    for(auto parent=target.parent_path();parent!=root&&!parent.empty();parent=parent.parent_path())
+                        directories.push_back(parent);
+                }catch(...){}
+            }
+            // Legacy resource index may be a verified duplicate from the migration package.
+            try
+            {
+                auto legacy=root/L"resources.pri",deployed=app/L"resources.pri";
+                RejectReparsePath(legacy);RejectReparsePath(deployed);
+                if(fs::is_regular_file(legacy)&&fs::is_regular_file(deployed)&&Sha256(legacy)==Sha256(deployed))fs::remove(legacy);
+            }catch(...){}
+            std::sort(directories.begin(),directories.end(),[](auto const& a,auto const& b){return a.native().size()>b.native().size();});
+            for(auto const& dir:directories)
+            {
+                try{RejectReparsePath(dir);if(fs::is_directory(dir)&&fs::is_empty(dir))fs::remove(dir);}catch(...){}
+            }
+        }catch(...){}
+    }
+
     void CleanupFinishedUpdates(fs::path const& root) noexcept
     {
         try
@@ -762,6 +814,7 @@ namespace gas::updates
                              width,height,SWP_NOZORDER|SWP_FRAMECHANGED);
             }else SetWindowPos(hwnd,nullptr,0,0,width,height,SWP_NOMOVE|SWP_NOZORDER|SWP_FRAMECHANGED);
         }
+        gas::SetWindowIcon(window,hwnd);
         window.Activate();
         ApplyAsync(window,status,bar,close);
     }
