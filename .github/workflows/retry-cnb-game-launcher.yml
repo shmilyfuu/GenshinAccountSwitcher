@@ -4,6 +4,7 @@ on:
     branches: [feature/azur-promilia-launcher]
     paths:
       - '.github/workflows/retry-cnb-game-launcher.yml'
+      - '.github/scripts/publish-game-launcher-cnb.py'
   workflow_dispatch:
     inputs:
       run_id:

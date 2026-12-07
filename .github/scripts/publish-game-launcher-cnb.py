@@ -66,7 +66,7 @@ def api(method, path, *, data=None, params=None, allowed=(200,), operation="requ
 
 def releases():
     for page in range(1, 101):
-        batch = api("GET", f"/{REPO}/-/releases", params={"page": page, "page_size": 50})
+        batch = api("GET", f"/{REPO}/-/releases", params={"page": page, "page_size": 50}, operation="release list")
         if not isinstance(batch, list):
             raise RuntimeError("Invalid CNB release list")
         yield from batch
@@ -79,25 +79,27 @@ def find_release(tag):
     return next((r for r in releases() if r.get("tag_name") == tag), None)
 
 
-def resolve_branch():
-    head = api("GET", f"/{REPO}/-/git/head", operation="repository metadata")
-    if not isinstance(head, dict) or not isinstance(head.get("name"), str) or not head["name"]:
-        raise RuntimeError("CNB HEAD does not identify a default branch")
-    default = head["name"]
-    target = BRANCH or default
-    log(f"CNB repository default branch: {default}; release target: {target}")
-    branch = api("GET", f"/{REPO}/-/git/branches/{quote(target, safe='')}",
-                 operation="branch list")
-    if not isinstance(branch, dict) or branch.get("name") != target or not branch.get("commit"):
-        raise RuntimeError("CNB target branch has no verified commit")
-    log(f"CNB target branch verified: {target}")
-    return target
+def resolve_target():
+    target = BRANCH or "main"
+    ref = "refs/heads/" + target
+    # Use the Git ref itself rather than assuming an API response schema.
+    result = subprocess.run(
+        ["git", "-c", "credential.helper=", "ls-remote", "--exit-code", "--heads",
+         f"https://cnb.cool/{REPO}", ref],
+        capture_output=True, text=True, timeout=30,
+        env={**os.environ, "GIT_TERMINAL_PROMPT": "0"})
+    for line in result.stdout.splitlines():
+        fields = line.split()
+        if result.returncode == 0 and len(fields) == 2 and fields[1] == ref and re.fullmatch(r"[0-9a-f]{40}", fields[0]):
+            log(f"CNB release target: {target} ({fields[0]})")
+            return fields[0]
+    raise RuntimeError(f"Cannot resolve public CNB Git ref {ref}: git exit {result.returncode}")
 
 
 def get_release(tag, title, pre=False):
     release = find_release(tag)
     if release is None:
-        target = resolve_branch()
+        target = resolve_target()
         log(f"Creating CNB release: {tag}; target={target}; prerelease={pre}")
         release = api("POST", f"/{REPO}/-/releases", allowed=(201,), operation="release creation", data={
             "tag_name": tag, "target_commitish": target, "name": title,
@@ -106,6 +108,7 @@ def get_release(tag, title, pre=False):
         })
     if not isinstance(release, dict) or not release.get("id") or release.get("draft"):
         raise RuntimeError("Invalid CNB release")
+    log(f"CNB release ready: {tag}; id={release['id']}")
     return release
 
 
@@ -148,12 +151,12 @@ def upload(release, tag, path, overwrite=False):
     expected = sha(path)
     for attempt in range(1, 4):
         try:
-            signed = api("POST", f"/{REPO}/-/releases/{rid}/asset-upload-url", allowed=(201,),
+            signed = api("POST", f"/{REPO}/-/releases/{rid}/asset-upload-url", allowed=(201,), operation="asset upload URL",
                          data={"asset_name": path.name, "size": path.stat().st_size,
                                "overwrite": overwrite, "ttl": 0})
             url = signed["upload_url"]
             confirmation = urljoin(API + "/", signed["verify_url"])
-            if urlsplit(url).scheme != "https" or urlsplit(confirmation).netloc != "api.cnb.cool":
+            if urlsplit(url).scheme != "https" or urlsplit(confirmation).scheme != "https" or urlsplit(confirmation).netloc != "api.cnb.cool":
                 raise RuntimeError("Invalid signed upload or confirmation origin")
             log(f"Uploading {path.name}: {path.stat().st_size} bytes; attempt {attempt}/3; "
                 f"authorization expires_in_sec={signed.get('expires_in_sec')}")
@@ -171,8 +174,8 @@ def upload(release, tag, path, overwrite=False):
                 except (ValueError, OverflowError):
                     pass
             if result.returncode or not fields or fields[0] not in ("200", "201", "204"):
-                raise RuntimeError(f"CNB upload failed: curl exit {result.returncode}")
-            api("POST", confirmation, params={"ttl": 0}, allowed=(200, 201, 204))
+                raise RuntimeError(f"CNB upload failed: curl exit {result.returncode}, HTTP {fields[0] if fields and re.fullmatch(r'\d{3}', fields[0]) else 'unknown'}")
+            api("POST", confirmation, params={"ttl": 0}, allowed=(200, 201, 204), operation="asset confirmation")
             log(f"CNB upload confirmed: {path.name}")
             for check in range(4):
                 try:
@@ -243,7 +246,7 @@ def main():
             log("CNB manifest unchanged")
         else:
             index.write_bytes(content)
-            upload(index_release, "manifests", index, overwrite=True)
+            upload(index_release, "manifests", index, overwrite=previous is not None or any(a.get("name") == index_name for a in index_release.get("assets", [])))
     log(f"CNB release and manifest verified: {TAG}")
 
 
