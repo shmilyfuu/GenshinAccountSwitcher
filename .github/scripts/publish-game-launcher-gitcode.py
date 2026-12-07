@@ -90,7 +90,7 @@ def main():
         if n in existing:
             print(f"Existing attachment: {n}",flush=True)
             continue
-        upload_release_asset(api,TAG,root/n)
+        upload_release_asset(api,TAG,root/n,timeout_seconds=600,diagnostics=True)
     for i in range(12):
         release=api("GET",f"/releases/tags/{TAG}")
         assets={a.get("name"):a for a in release.get("assets",[])}

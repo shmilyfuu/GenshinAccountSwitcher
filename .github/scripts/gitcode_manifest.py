@@ -13,7 +13,7 @@ MANIFEST_TAG = "manifests"
 DOWNLOAD_BASE = "https://gitcode.com/Ethanshmily/software-releases/releases/download/manifests/"
 
 
-def upload_release_asset(api, tag, file):
+def upload_release_asset(api, tag, file, *, timeout_seconds=180, diagnostics=False):
     """Retry transient upload failures using a fresh signed URL."""
     name = file.name
     release_path = f"/releases/tags/{tag}"
@@ -28,17 +28,30 @@ def upload_release_asset(api, tag, file):
         url = upload["url"]
         if urlsplit(url).scheme != "https":
             raise RuntimeError("Insecure upload URL")
-        args = ["curl", "--silent", "--output", os.devnull, "--write-out", "%{http_code}",
-                "--connect-timeout", "20", "--max-time", "180", "--upload-file", str(file)]
+        write_out = "%{http_code}"
+        if diagnostics:
+            write_out += "\\n%{size_upload}\\n%{speed_upload}\\n%{time_total}\\n%{time_connect}\\n%{time_starttransfer}"
+        args = ["curl", "--silent", "--output", os.devnull, "--write-out", write_out,
+                "--connect-timeout", "20", "--max-time", str(timeout_seconds), "--upload-file", str(file)]
         for key, value in upload["headers"].items():
             args.extend(["--header", f"{key}: {value}"])
         args.extend(["--url", url])
         try:
-            result = subprocess.run(args, capture_output=True, text=True, timeout=190)
+            result = subprocess.run(args, capture_output=True, text=True, timeout=timeout_seconds + 10)
         except subprocess.TimeoutExpired:
             error = "process deadline exceeded"
         else:
-            code = result.stdout.strip()
+            fields = result.stdout.strip().splitlines()
+            code = fields[0] if fields else "000"
+            if diagnostics and len(fields) == 6:
+                try:
+                    sent, speed, elapsed, connect, response = map(float, fields[1:])
+                    print(f"Upload metrics: {name}, HTTP {code}, "
+                          f"{int(sent)}/{file.stat().st_size} bytes, "
+                          f"{speed / 1024:.1f} KiB/s, {elapsed:.1f}s total, "
+                          f"{connect:.2f}s connect, {response:.2f}s first response byte", flush=True)
+                except ValueError:
+                    print(f"Upload metrics unavailable: {name}", flush=True)
             if result.returncode:
                 error = f"curl exit {result.returncode}"
             elif code in ("200", "201", "204"):

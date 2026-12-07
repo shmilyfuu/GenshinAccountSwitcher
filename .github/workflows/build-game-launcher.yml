@@ -102,6 +102,7 @@ jobs:
     if: startsWith(github.ref, 'refs/tags/game-launcher-v') || (github.ref == 'refs/heads/feature/azur-promilia-launcher' && github.event.head_commit.message == format('Release Game Launcher {0}', needs.build.outputs.version))
     needs: build
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     concurrency:
       group: gitcode-game-launcher-publish
       cancel-in-progress: false
