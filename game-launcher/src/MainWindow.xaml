@@ -51,10 +51,7 @@
                     <RowDefinition Height="Auto"/>
                     <RowDefinition Height="Auto"/>
                 </Grid.RowDefinitions>
-            <StackPanel Grid.Row="0" Spacing="8" Margin="0,0,0,8">
-                <TextBlock Text="账号管理" Style="{StaticResource BodyStrongTextBlockStyle}"/>
-
-                <Border x:Name="CurrentAccountPanel" Visibility="Collapsed" Background="{ThemeResource ControlFillColorDefaultBrush}"
+                <Border x:Name="CurrentAccountPanel" Grid.Row="0" Margin="0,0,0,8" Visibility="Collapsed" Background="{ThemeResource ControlFillColorDefaultBrush}"
                         BorderBrush="{ThemeResource ControlStrokeColorDefaultBrush}"
                         BorderThickness="1"
                         CornerRadius="{ThemeResource ControlCornerRadius}"
@@ -85,7 +82,6 @@
                                 Click="OnAccountAddClick" />
                     </Grid>
                 </Border>
-            </StackPanel>
 
             <Grid Grid.Row="1">
                 <Grid.RowDefinitions>
@@ -121,7 +117,7 @@
                           SelectionChanged="OnAccountSelectionChanged">
                     <GridView.ItemsPanel>
                         <ItemsPanelTemplate>
-                            <ItemsWrapGrid Orientation="Horizontal" MaximumRowsOrColumns="2" ItemWidth="160" ItemHeight="56"/>
+                            <ItemsWrapGrid Orientation="Horizontal" MaximumRowsOrColumns="2" ItemWidth="160" ItemHeight="60"/>
                         </ItemsPanelTemplate>
                     </GridView.ItemsPanel>
                 </GridView>

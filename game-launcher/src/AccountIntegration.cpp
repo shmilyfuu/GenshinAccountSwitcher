@@ -168,7 +168,9 @@ namespace winrt::GameLauncher::implementation {
         item.MinWidth(0);
         item.MinHeight(0);
         item.Height(52);
-        item.Margin(Thickness{ 4, 2, 4, 2 });
+        item.Margin(Thickness{ 0 });
+        item.HorizontalAlignment(HorizontalAlignment::Stretch);
+        item.VerticalAlignment(VerticalAlignment::Top);
         item.Padding(Thickness{ 12, 4, 12, 4 });
 
         Grid content;
@@ -201,6 +203,7 @@ namespace winrt::GameLauncher::implementation {
 </Border>
 )XAML").as<Border>();
         Grid::SetColumn(badge,1);
+        Grid::SetRowSpan(badge,2);
         content.Children().Append(badge);
 
         TextBlock uid;
@@ -209,7 +212,6 @@ namespace winrt::GameLauncher::implementation {
         uid.Opacity(0.62);
         uid.TextTrimming(TextTrimming::CharacterEllipsis);
         Grid::SetRow(uid,1);
-        Grid::SetColumnSpan(uid,2);
         content.Children().Append(uid);
 
         item.Content(content);
@@ -222,15 +224,23 @@ namespace winrt::GameLauncher::implementation {
         auto list=AccountsList();
         const double available=list.ActualWidth();
         if(available<=0)return;
+        constexpr double gap=8.0;
         const int columns=available>=336.0?2:1;
-        const double slot=std::floor((available-2.0)/columns);
-        if(slot<=8.0)return;
+        const double slot=available/columns;
+        if(slot<=gap)return;
         if(auto panel=list.ItemsPanelRoot().try_as<ItemsWrapGrid>()){
-            panel.MaximumRowsOrColumns(columns);
-            panel.ItemWidth(slot);
+            if(panel.MaximumRowsOrColumns()!=columns)panel.MaximumRowsOrColumns(columns);
+            if(panel.ItemWidth()!=slot)panel.ItemWidth(slot);
         }
-        for(auto const& value:list.Items())
-            if(auto item=value.try_as<GridViewItem>())item.Width(slot-8.0);
+        auto items=list.Items();
+        for(uint32_t i=0;i<items.Size();++i){
+            auto item=items.GetAt(i).try_as<GridViewItem>();
+            if(!item)continue;
+            const double left=columns==2&&i%2==1?gap/2:0.0;
+            const double right=columns==2&&i%2==0?gap/2:0.0;
+            item.Margin(Thickness{left,0,right,0});
+            item.Width(slot-left-right);
+        }
     }
 
     void MainWindow::RebuildAccounts()
