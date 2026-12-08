@@ -112,6 +112,17 @@ MainWindow::MainWindow(){
     auto resources=Navigation().Resources();
     resources.Insert(box_value(L"NavigationViewItemOnLeftMinHeight"),box_value(gas::kNavigationItemHeight));
     AddItem().MinHeight(gas::kNavigationItemHeight);
+    auto bindContentWidth=[](ScrollViewer const& scroll,StackPanel const& content){
+        auto resize=[content](auto const& sender,auto const&){
+            auto viewer=sender.template as<ScrollViewer>();
+            const double width=(std::max)(0.0,viewer.ActualWidth()-44.0);
+            if(width>0&&content.Width()!=width)content.Width(width);
+        };
+        scroll.SizeChanged(resize);
+        scroll.Loaded(resize);
+    };
+    bindContentWidth(ProfileScroll(),ProfileScrollContent());
+    bindContentWidth(SettingsScroll(),SettingsScrollContent());
     AccountsList().SizeChanged([this](auto const&,auto const&){UpdateAccountGridLayout();});
     AccountsList().Loaded([this](auto const&,auto const&){UpdateAccountGridLayout();});
 }

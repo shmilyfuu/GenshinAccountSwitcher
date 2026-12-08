@@ -164,14 +164,14 @@ namespace winrt::GameLauncher::implementation {
         auto const& account = m_core.Accounts().at(static_cast<size_t>(index));
         GridViewItem item;
         item.HorizontalContentAlignment(HorizontalAlignment::Stretch);
-        item.VerticalContentAlignment(VerticalAlignment::Center);
+        item.VerticalContentAlignment(VerticalAlignment::Stretch);
         item.MinWidth(0);
         item.MinHeight(0);
         item.Height(52);
         item.Margin(Thickness{ 0 });
         item.HorizontalAlignment(HorizontalAlignment::Stretch);
         item.VerticalAlignment(VerticalAlignment::Top);
-        item.Padding(Thickness{ 12, 4, 12, 4 });
+        item.Padding(Thickness{ 0 });
 
         Grid content;
         content.ColumnSpacing(4);
@@ -214,7 +214,29 @@ namespace winrt::GameLauncher::implementation {
         Grid::SetRow(uid,1);
         content.Children().Append(uid);
 
-        item.Content(content);
+        Border card;
+        card.Child(content);
+        auto resources=Root().Resources();
+        auto normal=resources.Lookup(box_value(L"AccountCardSurface")).as<Style>();
+        auto hover=resources.Lookup(box_value(L"AccountCardHoverSurface")).as<Style>();
+        auto selected=resources.Lookup(box_value(L"AccountCardSelectedSurface")).as<Style>();
+        auto selectedHover=resources.Lookup(box_value(L"AccountCardSelectedHoverSurface")).as<Style>();
+        card.Style(normal);
+        item.Content(card);
+        item.PointerEntered([hover,selectedHover](auto const& sender,auto const&){
+            auto row=sender.template as<GridViewItem>();
+            if(auto surface=row.Content().template try_as<Border>())surface.Style(row.IsSelected()?selectedHover:hover);
+        });
+        auto reset=[normal,selected](auto const& sender,auto const&){
+            auto row=sender.template as<GridViewItem>();
+            if(auto surface=row.Content().template try_as<Border>())surface.Style(row.IsSelected()?selected:normal);
+        };
+        item.PointerExited(reset);
+        item.PointerCanceled(reset);
+        item.RegisterPropertyChangedCallback(GridViewItem::IsSelectedProperty(),[normal,selected](auto const& sender,auto const&){
+            auto row=sender.template as<GridViewItem>();
+            if(auto surface=row.Content().template try_as<Border>())surface.Style(row.IsSelected()?selected:normal);
+        });
         ToolTipService::SetToolTip(item,box_value(H(account.name + L"\nUID " + account.uid)));
         return item;
     }
@@ -225,8 +247,10 @@ namespace winrt::GameLauncher::implementation {
         const double available=list.ActualWidth();
         if(available<=0)return;
         constexpr double gap=8.0;
-        const int columns=available>=384.0?2:1;
-        const double slot=available/columns;
+        constexpr double minimumCardWidth=160.0;
+        const int columns=available>=2*minimumCardWidth+gap?2:1;
+        const double scale=Root().XamlRoot()?Root().XamlRoot().RasterizationScale():1.0;
+        const double slot=std::floor(available/columns*scale)/scale;
         if(slot<=gap)return;
         if(auto panel=list.ItemsPanelRoot().try_as<ItemsWrapGrid>()){
             if(panel.MaximumRowsOrColumns()!=columns)panel.MaximumRowsOrColumns(columns);
@@ -266,7 +290,9 @@ namespace winrt::GameLauncher::implementation {
         {
             auto item=items.GetAt(i).try_as<GridViewItem>();
             if(!item)continue;
-            auto grid=item.Content().try_as<Grid>();
+            auto card=item.Content().try_as<Border>();
+            if(!card)continue;
+            auto grid=card.Child().try_as<Grid>();
             if(!grid || grid.Children().Size()<2)continue;
             auto badge=grid.Children().GetAt(1).try_as<Border>();
             if(!badge)continue;

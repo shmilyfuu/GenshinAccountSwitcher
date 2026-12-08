@@ -5,6 +5,9 @@
     <Grid x:Name="Root" RequestedTheme="Dark" Background="{ThemeResource ApplicationPageBackgroundThemeBrush}" Loaded="OnLoaded">
         <Grid.Resources>
             <Thickness x:Key="PageInsets">24,24,24,24</Thickness>
+            <Thickness x:Key="PageVerticalInsets">0,24,0,24</Thickness>
+            <Thickness x:Key="PageHorizontalInsets">24,0,24,0</Thickness>
+            <Thickness x:Key="ScrollContentOffset">24,0,0,0</Thickness>
             <Thickness x:Key="CardInsets">16,12,16,12</Thickness>
             <Thickness x:Key="ExpanderContentInsets">48,12,16,16</Thickness>
             <Style x:Key="SettingsCardSurface" TargetType="Border">
@@ -12,6 +15,19 @@
                 <Setter Property="BorderBrush" Value="{ThemeResource CardStrokeColorDefaultBrush}"/>
                 <Setter Property="BorderThickness" Value="1"/>
                 <Setter Property="CornerRadius" Value="{ThemeResource ControlCornerRadius}"/>
+            </Style>
+            <Style x:Key="AccountCardSurface" TargetType="Border" BasedOn="{StaticResource SettingsCardSurface}">
+                <Setter Property="Padding" Value="10,4"/>
+            </Style>
+            <Style x:Key="AccountCardHoverSurface" TargetType="Border" BasedOn="{StaticResource AccountCardSurface}">
+                <Setter Property="Background" Value="{ThemeResource ControlFillColorSecondaryBrush}"/>
+            </Style>
+            <Style x:Key="AccountCardSelectedSurface" TargetType="Border" BasedOn="{StaticResource AccountCardSurface}">
+                <Setter Property="Background" Value="{ThemeResource ControlFillColorSecondaryBrush}"/>
+                <Setter Property="BorderBrush" Value="{ThemeResource AccentFillColorDefaultBrush}"/>
+            </Style>
+            <Style x:Key="AccountCardSelectedHoverSurface" TargetType="Border" BasedOn="{StaticResource AccountCardSelectedSurface}">
+                <Setter Property="Background" Value="{ThemeResource ControlFillColorTertiaryBrush}"/>
             </Style>
         </Grid.Resources>
         <Grid.RowDefinitions><RowDefinition Height="*"/><RowDefinition Height="40"/></Grid.RowDefinitions>
@@ -29,9 +45,9 @@
                         <Button Content="添加配置" Style="{StaticResource AccentButtonStyle}" HorizontalAlignment="Center" Click="OnAddClick"/>
                     </StackPanel>
                 </Grid>
-                <Grid x:Name="ProfilePage" HorizontalAlignment="Stretch" Padding="{StaticResource PageInsets}" RowSpacing="12" Visibility="Collapsed">
+                <Grid x:Name="ProfilePage" HorizontalAlignment="Stretch" Padding="{StaticResource PageVerticalInsets}" RowSpacing="12" Visibility="Collapsed">
                     <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-                    <Grid ColumnSpacing="8">
+                    <Grid ColumnSpacing="8" Margin="{StaticResource PageHorizontalInsets}">
                         <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                         <TextBlock x:Name="ProfileTitle" Style="{StaticResource TitleTextBlockStyle}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
                         <Button x:Name="ProfileMenu" Grid.Column="1" Width="32" Height="32" Padding="0" AutomationProperties.Name="配置操作">
@@ -55,8 +71,8 @@
                             </MenuFlyout></Button.Flyout>
                         </Button>
                     </Grid>
-                    <ScrollViewer x:Name="ProfileScroll" Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" HorizontalContentAlignment="Stretch">
-                        <StackPanel Spacing="8">
+                    <ScrollViewer x:Name="ProfileScroll" Grid.Row="1" Margin="0,0,4,0" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" HorizontalContentAlignment="Left">
+                        <StackPanel x:Name="ProfileScrollContent" Spacing="8" HorizontalAlignment="Left" Margin="{StaticResource ScrollContentOffset}">
                     <Grid x:Name="AccountPane" Visibility="Collapsed">
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto"/>
@@ -286,16 +302,18 @@
 
                         </StackPanel>
                     </ScrollViewer>
-                    <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
+                    <Grid Grid.Row="2" Margin="24,4,24,0">
+                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
                         <Button x:Name="SwitchButton" Content="切换账号" Height="32" MinWidth="88" Visibility="Collapsed" Click="OnAccountSwitchClick"/>
                         <Button x:Name="StartButton" Content="启动游戏" Style="{StaticResource AccentButtonStyle}" Height="32" MinWidth="112" Click="OnStartClick"/>
                     </StackPanel>
+                    </Grid>
                 </Grid>
-                <Grid x:Name="SettingsPage" HorizontalAlignment="Stretch" Padding="{StaticResource PageInsets}" RowSpacing="12" Visibility="Collapsed">
+                <Grid x:Name="SettingsPage" HorizontalAlignment="Stretch" Padding="{StaticResource PageVerticalInsets}" RowSpacing="12" Visibility="Collapsed">
                     <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
-                    <TextBlock Text="设置" Style="{StaticResource TitleTextBlockStyle}"/>
-                    <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" HorizontalContentAlignment="Stretch">
-                        <StackPanel Spacing="8">
+                    <TextBlock Text="设置" Style="{StaticResource TitleTextBlockStyle}" Margin="{StaticResource PageHorizontalInsets}"/>
+                    <ScrollViewer x:Name="SettingsScroll" Grid.Row="1" Margin="0,0,4,0" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" HorizontalContentAlignment="Left">
+                        <StackPanel x:Name="SettingsScrollContent" Spacing="8" HorizontalAlignment="Left" Margin="{StaticResource ScrollContentOffset}">
                             <TextBlock Text="常规" Style="{StaticResource BodyStrongTextBlockStyle}"/>
                             <Border Style="{StaticResource SettingsCardSurface}" Padding="{StaticResource CardInsets}" MinHeight="64">
                                 <Grid ColumnSpacing="8">
