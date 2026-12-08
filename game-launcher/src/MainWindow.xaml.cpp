@@ -403,7 +403,7 @@ fire_and_forget MainWindow::PromptCloseAsync(){
         panel.Children().Append(text);panel.Children().Append(check);d.Content(panel);
         d.PrimaryButtonText(L"收至托盘");d.SecondaryButtonText(L"退出程序");d.CloseButtonText(L"取消");
         d.IsPrimaryButtonEnabled(trayAdded);d.DefaultButton(ContentDialogButton::Close);
-        result=co_await d.ShowAsync();remember=check.IsChecked().GetBoolean();
+        result=co_await d.ShowAsync();auto checked=check.IsChecked();remember=checked&&checked.Value();
     }catch(...){SetProgress(L"关闭选项显示失败："+Error(),-1);}
     closePromptPending=false;dialogOpen=false;RefreshState();
     if(closing||result==ContentDialogResult::None)co_return;
