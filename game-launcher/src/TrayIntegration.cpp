@@ -14,9 +14,7 @@ namespace winrt::GameLauncher::implementation {
 namespace {constexpr UINT TrayMessage=WM_APP+41;constexpr UINT TrayId=1;constexpr UINT_PTR SubclassId=41;}
 int MainWindow::MinimumWindowWidth(HWND hwnd,bool paneOpen,UINT dpi) noexcept{
     constexpr int contentWidth=400;
-    constexpr int expandedPaneWidth=168;
-    constexpr int compactPaneWidth=48;
-    const int clientWidth=MulDiv(contentWidth+(paneOpen?expandedPaneWidth:compactPaneWidth),dpi,96);
+    const int clientWidth=MulDiv(contentWidth+static_cast<int>(paneOpen?gas::kExpandedPaneWidth:gas::kCompactPaneWidth),dpi,96);
     RECT rect{0,0,clientWidth,0};
     if(AdjustWindowRectExForDpi(&rect,static_cast<DWORD>(GetWindowLongPtrW(hwnd,GWL_STYLE)),FALSE,
         static_cast<DWORD>(GetWindowLongPtrW(hwnd,GWL_EXSTYLE)),dpi))

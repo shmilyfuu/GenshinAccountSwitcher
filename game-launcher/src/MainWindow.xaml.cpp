@@ -32,36 +32,88 @@ Visibility ToVisibility(bool v){return v?Visibility::Visible:Visibility::Collaps
 std::wstring Error(){
     try{throw;}catch(hresult_error const& e){return W(e.message());}catch(std::exception const& e){return W(to_hstring(e.what()));}catch(...){return L"未知错误";}
 }
+struct IconResource { HICON icon{}; };
+UINT ReadIconWord(BYTE const* p) noexcept {return static_cast<UINT>(p[0])|(static_cast<UINT>(p[1])<<8);}
+BOOL CALLBACK ReadPrimaryIcon(HMODULE module,LPCWSTR,LPWSTR name,LONG_PTR context) noexcept{
+    auto& result=*reinterpret_cast<IconResource*>(context);
+    auto group=FindResourceW(module,name,RT_GROUP_ICON);
+    if(!group)return TRUE;
+    const auto bytes=SizeofResource(module,group);
+    auto data=static_cast<BYTE const*>(LockResource(LoadResource(module,group)));
+    if(!data||bytes<6||ReadIconWord(data)!=0||ReadIconWord(data+2)!=1)return TRUE;
+    const auto count=ReadIconWord(data+4);
+    if(!count||count>(bytes-6)/14)return TRUE;
+    UINT bestScore{},bestId{},bestWidth{},bestHeight{};
+    for(UINT i=0;i<count;++i){
+        const auto entry=data+6+i*14;
+        const UINT width=entry[0]?entry[0]:256,height=entry[1]?entry[1]:256;
+        const UINT score=width*height*64+(std::min)(ReadIconWord(entry+6),63u);
+        if(score>bestScore){bestScore=score;bestWidth=width;bestHeight=height;bestId=ReadIconWord(entry+12);}
+    }
+    auto resource=FindResourceW(module,MAKEINTRESOURCEW(bestId),RT_ICON);
+    if(!resource)return TRUE;
+    const auto length=SizeofResource(module,resource);
+    auto image=static_cast<BYTE*>(LockResource(LoadResource(module,resource)));
+    if(!image||!length)return TRUE;
+    result.icon=CreateIconFromResourceEx(image,length,TRUE,0x00030000,bestWidth,bestHeight,LR_DEFAULTCOLOR);
+    return result.icon?FALSE:TRUE;
+}
+HICON ReadExeIcon(fs::path const& path) noexcept{
+    auto module=LoadLibraryExW(path.c_str(),nullptr,LOAD_LIBRARY_AS_DATAFILE|LOAD_LIBRARY_AS_IMAGE_RESOURCE);
+    if(module){
+        IconResource result;
+        EnumResourceNamesW(module,RT_GROUP_ICON,ReadPrimaryIcon,reinterpret_cast<LONG_PTR>(&result));
+        FreeLibrary(module);
+        if(result.icon)return result.icon;
+    }
+    return nullptr;
+}
 IconElement ExeIcon(fs::path const& path){
-    SHFILEINFOW info{};
-    if(!SHGetFileInfoW(path.c_str(),0,&info,sizeof(info),SHGFI_ICON|SHGFI_LARGEICON)||!info.hIcon)return SymbolIcon(Symbol::Play);
-    struct IconGuard{HICON h;~IconGuard(){DestroyIcon(h);}} guard{info.hIcon};
+    auto handle=ReadExeIcon(path);
+    bool embedded=handle!=nullptr;
+    if(!handle){
+        SHFILEINFOW info{};
+        if(SHGetFileInfoW(path.c_str(),0,&info,sizeof(info),SHGFI_ICON|SHGFI_LARGEICON))handle=info.hIcon;
+    }
+    if(!handle){gas::diagnostics::TraceStartup("GameIcon.unavailable");return SymbolIcon(Symbol::Play);}
+    struct IconGuard{HICON h;~IconGuard(){DestroyIcon(h);}} guard{handle};
     try{
         com_ptr<IWICImagingFactory> factory;check_hresult(CoCreateInstance(CLSID_WICImagingFactory,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(factory.put())));
-        com_ptr<IWICBitmap> source;check_hresult(factory->CreateBitmapFromHICON(info.hIcon,source.put()));
-        constexpr UINT size=72;
-        constexpr double radius=12.0;
-        com_ptr<IWICBitmapScaler> scaler;check_hresult(factory->CreateBitmapScaler(scaler.put()));
-        check_hresult(scaler->Initialize(source.get(),size,size,WICBitmapInterpolationModeFant));
+        com_ptr<IWICBitmap> source;check_hresult(factory->CreateBitmapFromHICON(handle,source.put()));
         com_ptr<IWICFormatConverter> converter;check_hresult(factory->CreateFormatConverter(converter.put()));
-        check_hresult(converter->Initialize(scaler.get(),GUID_WICPixelFormat32bppPBGRA,WICBitmapDitherTypeNone,nullptr,0,WICBitmapPaletteTypeCustom));
-        Media::Imaging::WriteableBitmap bitmap(size,size);
+        check_hresult(converter->Initialize(source.get(),GUID_WICPixelFormat32bppPBGRA,WICBitmapDitherTypeNone,nullptr,0,WICBitmapPaletteTypeCustom));
+        UINT width{},height{};check_hresult(converter->GetSize(&width,&height));
+        if(!width||!height||width>256||height>256)return SymbolIcon(Symbol::Play);
+        Media::Imaging::WriteableBitmap bitmap(static_cast<int>(width),static_cast<int>(height));
         auto access=bitmap.PixelBuffer().as<::Windows::Storage::Streams::IBufferByteAccess>();BYTE* pixels{};
-        check_hresult(access->Buffer(&pixels));check_hresult(converter->CopyPixels(nullptr,size*4,size*size*4,pixels));
-        for(UINT y=0;y<size;++y)for(UINT x=0;x<size;++x){
-            const double dx=std::max(0.0,std::abs(x+0.5-size/2.0)-(size/2.0-radius));
-            const double dy=std::max(0.0,std::abs(y+0.5-size/2.0)-(size/2.0-radius));
+        check_hresult(access->Buffer(&pixels));check_hresult(converter->CopyPixels(nullptr,width*4,width*height*4,pixels));
+        const double radius=(std::min)(width,height)/6.0;
+        for(UINT y=0;y<height;++y)for(UINT x=0;x<width;++x){
+            const double dx=(std::max)(0.0,std::abs(x+0.5-width/2.0)-(width/2.0-radius));
+            const double dy=(std::max)(0.0,std::abs(y+0.5-height/2.0)-(height/2.0-radius));
             const double coverage=std::clamp(radius+0.5-std::hypot(dx,dy),0.0,1.0);
-            auto pixel=pixels+(y*size+x)*4;
+            auto pixel=pixels+(y*width+x)*4;
             for(unsigned channel=0;channel<4;++channel)pixel[channel]=static_cast<BYTE>(std::lround(pixel[channel]*coverage));
         }
         bitmap.Invalidate();
-        ImageIcon icon;icon.Width(36);icon.Height(36);icon.Source(bitmap);return icon;
-    }catch(...){return SymbolIcon(Symbol::Play);}
+        const auto stage=std::string(embedded?"GameIcon.resource.":"GameIcon.shell.")+std::to_string(width)+"x"+std::to_string(height);
+        gas::diagnostics::TraceStartup(stage.c_str());
+        ImageIcon icon;icon.Width(gas::kGameIconSize);icon.Height(gas::kGameIconSize);
+        icon.HorizontalAlignment(HorizontalAlignment::Center);icon.VerticalAlignment(VerticalAlignment::Center);
+        icon.Source(bitmap);return icon;
+    }catch(...){gas::diagnostics::TraceCurrentException("GameIcon.exception");return SymbolIcon(Symbol::Play);}
 }
 }
 namespace winrt::GameLauncher::implementation {
-MainWindow::MainWindow(){InitializeComponent();}
+MainWindow::MainWindow(){
+    InitializeComponent();
+    Navigation().OpenPaneLength(gas::kExpandedPaneWidth);
+    Navigation().CompactPaneLength(gas::kCompactPaneWidth);
+    auto resources=Navigation().Resources();
+    resources.Insert(box_value(L"NavigationViewItemOnLeftIconBoxHeight"),box_value(gas::kGameIconSize+4.0));
+    resources.Insert(box_value(L"NavigationViewItemOnLeftMinHeight"),box_value(gas::kNavigationItemHeight));
+    AddItem().MinHeight(gas::kNavigationItemHeight);
+}
 HWND MainWindow::Hwnd(){HWND h{};Microsoft::UI::Xaml::Window window=*this;window.as<::IWindowNative>()->get_WindowHandle(&h);return h;}
 void MainWindow::OnLoaded(IInspectable const&,RoutedEventArgs const&){
     if(initialized)return;initialized=true;syncing=true;
@@ -244,9 +296,7 @@ void MainWindow::RebuildNav(){
     auto items=Navigation().MenuItems();items.Clear();
     for(auto const& s:sessions){
         NavigationViewItem item;item.Content(box_value(H(s->profile.name)));item.Tag(box_value(H(s->profile.id)));
-        item.Resources().Insert(box_value(L"NavigationViewItemOnLeftIconBoxHeight"),box_value(36.0));
-        item.Resources().Insert(box_value(L"NavigationViewItemOnLeftMinHeight"),box_value(48.0));
-        item.MinHeight(48);
+        item.MinHeight(gas::kNavigationItemHeight);
         item.Icon(ExeIcon(s->profile.game));
         auto id=s->profile.id;
         item.AddHandler(UIElement::PointerPressedEvent(),winrt::box_value(Input::PointerEventHandler([this,id](auto const&,Input::PointerRoutedEventArgs const& e){BeginProfileDrag(id,e);})),true);

@@ -4,7 +4,7 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
     <Grid x:Name="Root" RequestedTheme="Dark" Background="{ThemeResource ApplicationPageBackgroundThemeBrush}" Loaded="OnLoaded">
         <Grid.RowDefinitions><RowDefinition Height="*"/><RowDefinition Height="32"/></Grid.RowDefinitions>
-        <NavigationView x:Name="Navigation" PaneDisplayMode="Left" OpenPaneLength="168" CompactPaneLength="48"
+        <NavigationView x:Name="Navigation" PaneDisplayMode="Left"
             IsBackButtonVisible="Collapsed" IsSettingsVisible="True" IsPaneToggleButtonVisible="True"
             IsTitleBarAutoPaddingEnabled="False">
             <NavigationView.FooterMenuItems>
