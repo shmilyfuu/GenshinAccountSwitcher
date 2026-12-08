@@ -187,6 +187,7 @@ void MainWindow::RebuildNav(){
     }
 }
 void MainWindow::Select(gas::Session* s){
+    if(current!=s)profileTab=IsGenshin(s)?ProfileTab::Account:ProfileTab::Launch;
     current=s;syncing=true;
     EmptyPage().Visibility(ToVisibility(!s));ProfilePage().Visibility(ToVisibility(s!=nullptr));SettingsPage().Visibility(Visibility::Collapsed);
     if(s){
@@ -197,6 +198,25 @@ void MainWindow::Select(gas::Session* s){
     syncing=false;StorePrefs();RefreshAccountLayout();RefreshState();
 }
 void MainWindow::ShowSettings(){current=nullptr;RefreshAccountLayout();EmptyPage().Visibility(Visibility::Collapsed);ProfilePage().Visibility(Visibility::Collapsed);SettingsPage().Visibility(Visibility::Visible);RefreshStatusBar();}
+void MainWindow::OnProfileTabClick(IInspectable const& sender,RoutedEventArgs const&){
+    if(!current||syncing||closing||installing||dialogOpen||m_operationBusy)return;
+    SaveArguments();
+    const auto tag=unbox_value_or<hstring>(sender.as<Button>().Tag(),hstring{});
+    ShowProfileTab(tag==L"account"?ProfileTab::Account:tag==L"shade"?ProfileTab::Shade:tag==L"fps"?ProfileTab::Fps:ProfileTab::Launch);
+}
+void MainWindow::ShowProfileTab(ProfileTab tab){
+    const bool genshin=IsGenshin(current);
+    if(!genshin&&(tab==ProfileTab::Account||tab==ProfileTab::Fps))tab=ProfileTab::Launch;
+    profileTab=tab;
+    AccountPane().Visibility(ToVisibility(current&&genshin&&tab==ProfileTab::Account));
+    GameSettingsScroll().Visibility(ToVisibility(current&&tab==ProfileTab::Launch));
+    ShadeScroll().Visibility(ToVisibility(current&&tab==ProfileTab::Shade));
+    FpsScroll().Visibility(ToVisibility(current&&genshin&&tab==ProfileTab::Fps));
+    AccountTabLine().Opacity(tab==ProfileTab::Account?1.0:0.0);
+    LaunchTabLine().Opacity(tab==ProfileTab::Launch?1.0:0.0);
+    ShadeTabLine().Opacity(tab==ProfileTab::Shade?1.0:0.0);
+    FpsTabLine().Opacity(tab==ProfileTab::Fps?1.0:0.0);
+}
 void MainWindow::RefreshFields(){
     if(!current)return;bool before=syncing;syncing=true;auto const& p=current->profile;
     ProfileTitle().Text(H(p.name));GamePath().Text(H(p.game));LaunchPath().Text(H(p.launch));Arguments().Text(H(p.args));

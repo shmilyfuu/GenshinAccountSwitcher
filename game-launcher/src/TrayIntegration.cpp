@@ -79,7 +79,7 @@ LRESULT CALLBACK MainWindow::TraySubclass(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp
         if(msg==WM_EXITSIZEMOVE)self->SaveWindowPlacement();
         if(msg==WM_GETMINMAXINFO){
             auto result=DefSubclassProc(hwnd,msg,wp,lp);auto mm=reinterpret_cast<MINMAXINFO*>(lp);auto dpi=GetDpiForWindow(hwnd);
-            mm->ptMinTrackSize.x=MulDiv(860,dpi,96);mm->ptMinTrackSize.y=MulDiv(640,dpi,96);return result;
+            mm->ptMinTrackSize.x=MulDiv(740,dpi,96);mm->ptMinTrackSize.y=MulDiv(560,dpi,96);return result;
         }
         if(msg==WM_NCDESTROY){self->RemoveTray();RemoveWindowSubclass(hwnd,TraySubclass,id);}
     }catch(...){}
@@ -98,7 +98,7 @@ void MainWindow::RestoreWindowPlacement() noexcept{
     try{
         auto path=gas::Data(root)/L"unified-window.json";gas::updates::RejectReparsePath(path);std::ifstream f(path,std::ios::binary);if(!f)return;
         std::string bytes((std::istreambuf_iterator<char>(f)),{});auto j=JsonObject::Parse(winrt::to_hstring(bytes));
-        auto dpi=GetDpiForWindow(Hwnd());int x=(int)j.GetNamedNumber(L"x"),y=(int)j.GetNamedNumber(L"y"),w=std::clamp((int)j.GetNamedNumber(L"width"),MulDiv(860,dpi,96),8192),h=std::clamp((int)j.GetNamedNumber(L"height"),MulDiv(640,dpi,96),8192);
+        auto dpi=GetDpiForWindow(Hwnd());int x=(int)j.GetNamedNumber(L"x"),y=(int)j.GetNamedNumber(L"y"),w=std::clamp((int)j.GetNamedNumber(L"width"),MulDiv(740,dpi,96),8192),h=std::clamp((int)j.GetNamedNumber(L"height"),MulDiv(560,dpi,96),8192);
         RECT r{x,y,x+w,y+h};auto monitor=MonitorFromRect(&r,MONITOR_DEFAULTTONULL);if(!monitor)return;
         MONITORINFO mi{};mi.cbSize=sizeof(mi);if(!GetMonitorInfoW(monitor,&mi))return;
         w=std::min(w,static_cast<int>(mi.rcWork.right-mi.rcWork.left));h=std::min(h,static_cast<int>(mi.rcWork.bottom-mi.rcWork.top));

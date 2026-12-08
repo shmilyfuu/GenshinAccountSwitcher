@@ -23,6 +23,7 @@ struct MainWindow:MainWindowT<MainWindow>{
     void OnInstallShade(IInspectable const&,Microsoft::UI::Xaml::RoutedEventArgs const&);
     void OnResourceClick(IInspectable const&,Microsoft::UI::Xaml::RoutedEventArgs const&);
     void OnLogsClick(IInspectable const&,Microsoft::UI::Xaml::RoutedEventArgs const&);
+    void OnProfileTabClick(IInspectable const&,Microsoft::UI::Xaml::RoutedEventArgs const&);
     void OnStartClick(IInspectable const&,Microsoft::UI::Xaml::RoutedEventArgs const&);
     void OnSourceChanged(IInspectable const&,Microsoft::UI::Xaml::RoutedEventArgs const&);
     void OnTestUpdatesToggled(IInspectable const&,Microsoft::UI::Xaml::RoutedEventArgs const&);
@@ -65,6 +66,9 @@ private:
     void InitializeAccounts();
     void AccountTick();
     void RefreshAccountLayout();
+    enum class ProfileTab { Account, Launch, Shade, Fps };
+    ProfileTab profileTab{ProfileTab::Launch};
+    void ShowProfileTab(ProfileTab);
     void RefreshUi(bool rebuildAccounts=true,bool showRefreshStatus=false);
     gas::CurrentState ClassifyProbe(gas::CurrentProbe const&,bool);
     static bool IdentitySnapshotEquals(gas::RegistrySnapshot const&,gas::RegistrySnapshot const&) noexcept;

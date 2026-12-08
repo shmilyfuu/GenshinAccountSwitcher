@@ -4,7 +4,7 @@
 #include <vector>
 namespace gas {
 namespace fs=std::filesystem;
-inline constexpr wchar_t kAppVersion[]=L"v1.0.0-test.2";
+inline constexpr wchar_t kAppVersion[]=L"v1.0.0-test.3";
 struct Profile {std::wstring id,name,game,launch,args,injector,frameworkName;bool shade{},autoWait{},genshin{};fs::path file;};
 enum class UpdateSource { GitHub, CNB };
 struct Preferences {std::wstring selected;bool paneOpen{true};UpdateSource updateSource{UpdateSource::GitHub};bool allowTestUpdates{std::wstring(kAppVersion).find(L"-test.")!=std::wstring::npos};std::vector<std::wstring> order;};

@@ -741,12 +741,10 @@ void MainWindow::InitializeAccounts(){
 }
 void MainWindow::RefreshAccountLayout(){
     const bool show=IsGenshin(current);
-    AccountPane().Visibility(show?Visibility::Visible:Visibility::Collapsed);
-    AccountColumn().Width(GridLength{show?1.0:0.0,show?GridUnitType::Star:GridUnitType::Pixel});
-    SwitchColumn().Width(GridLength{show?1.0:0.0,show?GridUnitType::Star:GridUnitType::Pixel});
-    GameSettingsScroll().Margin(show?Thickness{16,0,0,0}:Thickness{});
-    ProfilePage().MaxWidth(show?1000:600);
-    SwitchButton().Visibility(show?Visibility::Visible:Visibility::Collapsed);FpsPane().Visibility(show?Visibility::Visible:Visibility::Collapsed);
+    AccountTab().Visibility(show?Visibility::Visible:Visibility::Collapsed);
+    FpsTab().Visibility(show?Visibility::Visible:Visibility::Collapsed);
+    SwitchButton().Visibility(show?Visibility::Visible:Visibility::Collapsed);
+    ShowProfileTab(profileTab);
     for(auto const& item:{AccountRefreshItem(),UpdateMenuItem(),RenameMenuItem(),DeleteMenuItem(),RestoreMenuItem()})item.Visibility(show?Visibility::Visible:Visibility::Collapsed);
     AccountMenuSeparator().Visibility(show?Visibility::Visible:Visibility::Collapsed);
     DeleteProfileItem().Visibility(show?Visibility::Collapsed:Visibility::Visible);
