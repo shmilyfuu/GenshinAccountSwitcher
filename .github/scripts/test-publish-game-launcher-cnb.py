@@ -59,6 +59,10 @@ class PublisherTests(unittest.TestCase):
             self.assertEqual(events, ["asset upload URL", "PUT", "asset confirmation", "verify"])
 
 
+    def test_channel_tags(self):
+        self.assertEqual(publisher.channel_tag(False),"game-launcher")
+        self.assertEqual(publisher.channel_tag(True),"game-launcher-test")
+
     def test_grouped_channel_retention(self):
         records=[{"tag_name":"game-launcher-"+v,"draft":False,"prerelease":"-test." in v}
                  for v in ["v0.3.6","v0.3.7","v0.3.8","v0.3.9","v0.3.9-test.1","v0.3.9-test.2","v0.3.9-test.9","v0.3.9-test.10"]]

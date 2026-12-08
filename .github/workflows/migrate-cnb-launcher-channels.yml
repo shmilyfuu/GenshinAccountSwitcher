@@ -1,0 +1,32 @@
+name: Migrate CNB launcher channels
+on:
+  push:
+    branches: [feature/azur-promilia-launcher]
+    paths: ['.github/workflows/migrate-cnb-launcher-channels.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  migrate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 55
+    concurrency:
+      group: cnb-game-launcher-publish
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download archived launcher release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download game-launcher-v0.3.6 --repo shmilyfuu/GenshinAccountSwitcher --pattern 'GameLauncher-Windows-x64.zip*' --dir release
+      - name: Migrate verified CNB attachments and manifests
+        env:
+          CNB_TOKEN: ${{ secrets.CNB_TOKEN }}
+          CNB_REPO: ${{ vars.CNB_REPO }}
+          CNB_BRANCH: ${{ vars.CNB_BRANCH }}
+          VERSION: v0.3.6
+        run: |
+          python3 -m pip install requests
+          python3 .github/scripts/test-publish-game-launcher-cnb.py
+          python3 .github/scripts/publish-game-launcher-cnb.py

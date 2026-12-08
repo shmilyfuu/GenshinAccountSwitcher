@@ -218,7 +218,9 @@ namespace gas::updates
                 auto grouped=StringField(release,L"download_tag");
                 if(!grouped.empty())
                 {
-                    if(kind!=Kind::Manager||grouped!=L"game-launcher")return {};
+                    if(kind!=Kind::Manager)return {};
+                    auto expected=tag.find(L"-test.")!=std::wstring::npos?L"game-launcher-test":L"game-launcher";
+                    if(grouped!=expected&&grouped!=L"game-launcher")return {};
                     downloadTag=grouped;
                     name=L"GameLauncher-"+tag+L"-Windows-x64.zip";
                 }

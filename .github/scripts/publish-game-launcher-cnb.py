@@ -269,14 +269,30 @@ def archived_assets(record):
     return assets
 
 
+def channel_tag(pre):
+    return PROJECT + ("-test" if pre else "")
+
+
+def channel_release(pre):
+    title = "游戏启动管理器 · " + ("测试版" if pre else "正式版")
+    release = get_release(channel_tag(pre), title, pre)
+    if release.get("name") != title or bool(release.get("prerelease")) != pre:
+        api("PATCH", f"/{REPO}/-/releases/{quote(str(release['id']),safe='')}",
+            data={"name":title,"prerelease":pre,"make_latest":"false"}, operation="channel metadata")
+        release=release_detail(release)
+    return release
+
+
 def group_record(record, release, root, source_paths=None):
     tag=record["tag_name"]
-    grouped=record.get("download_tag")==PROJECT
-    if record.get("download_tag") not in (None,PROJECT):
+    destination=channel_tag(record["prerelease"])
+    source=record.get("download_tag")
+    grouped=source is not None
+    if source not in (None,PROJECT,destination):
         raise RuntimeError("Invalid launcher download tag")
     remote=archived_assets(record)
     old={a["name"]:a for a in record["assets"]}
-    result={"tag_name":tag,"download_tag":PROJECT,"prerelease":record["prerelease"],"draft":False,"assets":[]}
+    result={"tag_name":tag,"download_tag":destination,"prerelease":record["prerelease"],"draft":False,"assets":[]}
     existing=asset_names(release_detail(release))
     for original in reversed(NAMES):
         filename=grouped_name(tag,original)
@@ -288,53 +304,78 @@ def group_record(record, release, root, source_paths=None):
         if source_paths is not None:
             path.write_bytes(source_paths[original].read_bytes())
         else:
-            public_download(PROJECT if grouped else tag,filename if grouped else original,path,archive["size"])
+            if filename in existing:
+                public_download(destination,filename,path,archive["size"])
+            else:
+                public_download(source if grouped else tag,filename if grouped else original,path,archive["size"])
         if path.stat().st_size!=archive["size"] or "sha256:"+sha(path)!=archive["digest"]:
             raise RuntimeError("Launcher source file mismatch: "+filename)
         if filename not in existing:
-            upload(release,PROJECT,path)
+            upload(release,destination,path)
         else:
-            verify(PROJECT,path,sha(path))
+            verify(destination,path,sha(path))
         result["assets"].append({"name":filename,"digest":archive["digest"],"size":archive["size"]})
     result["assets"].sort(key=lambda a:a["name"])
     return result
 
 
-def cleanup(release, entries, kept):
-    # Validate every older version's GitHub archive before deleting its mirror.
-    keep_names={a["name"] for record in kept for a in record["assets"]}
-    current=release_detail(release)
-    for entry in entries:
-        tag=entry["tag_name"]
-        remote=archived_assets(entry)
-        legacy=find_release(tag)
-        if legacy:
-            detail=release_detail(legacy)
-            if detail["tag_name"]!=tag or asset_names(detail)!=set(NAMES):
-                raise RuntimeError("Unexpected legacy release assets: "+tag)
-            for name in NAMES:
-                with tempfile.TemporaryDirectory() as tmp:
-                    path=Path(tmp)/name
-                    public_download(tag,name,path,remote[name]["size"])
-                    if "sha256:"+sha(path)!=remote[name]["digest"]:
-                        raise RuntimeError("Legacy archive digest mismatch: "+tag)
-            api("DELETE",f"/{REPO}/-/releases/{quote(str(detail['id']),safe='')}",allowed=(200,204),operation="legacy release deletion")
-            api("DELETE",f"/{REPO}/-/git/tags/{quote(tag,safe='')}",allowed=(200,204,404),operation="legacy tag deletion")
-            log("Removed migrated legacy release: "+tag)
-        if tag in {e["tag_name"] for e in kept}:
+def cleanup(releases_by_channel, kept):
+    keep_tags={r["tag_name"] for r in kept}
+    cutoffs={}
+    for pre in (False,True):
+        versions=[version_of(r) for r in kept if r["prerelease"] is pre]
+        if len(versions)==3:
+            cutoffs[pre]=min(versions)
+    # Discover legacy releases even if a previous run already updated the manifest.
+    for legacy in list(releases()):
+        tag=legacy.get("tag_name","")
+        if not re.fullmatch(r"game-launcher-v\d+\.\d+\.\d+(?:-test\.\d+)?",tag):
             continue
-        for original in NAMES:
-            name=grouped_name(tag,original)
-            asset=next((a for a in current.get("assets",[]) if a.get("name")==name),None)
-            if not asset or name in keep_names:
-                continue
+        record={"tag_name":tag,"draft":False,"prerelease":"-test." in tag}
+        version=version_of(record)
+        cutoff=cutoffs.get(record["prerelease"])
+        if tag not in keep_tags and (cutoff is None or version>=cutoff):
+            continue
+        remote=archived_assets(record)
+        detail=release_detail(legacy)
+        if detail["tag_name"]!=tag or bool(detail.get("prerelease"))!=record["prerelease"] or asset_names(detail)!=set(NAMES):
+            raise RuntimeError("Unexpected legacy release assets: "+tag)
+        for name in NAMES:
             with tempfile.TemporaryDirectory() as tmp:
                 path=Path(tmp)/name
-                public_download(PROJECT,name,path,remote[original]["size"])
-                if "sha256:"+sha(path)!=remote[original]["digest"]:
-                    raise RuntimeError("Retired grouped archive digest mismatch: "+name)
+                public_download(tag,name,path,remote[name]["size"])
+                if path.stat().st_size!=remote[name]["size"] or "sha256:"+sha(path)!=remote[name]["digest"]:
+                    raise RuntimeError("Legacy archive digest mismatch: "+tag)
+        api("DELETE",f"/{REPO}/-/releases/{quote(str(detail['id']),safe='')}",allowed=(200,204),operation="legacy release deletion")
+        api("DELETE",f"/{REPO}/-/git/tags/{quote(tag,safe='')}",allowed=(200,204,404),operation="legacy tag deletion")
+        log("Removed archived legacy release: "+tag)
+    for pre,release in releases_by_channel.items():
+        current=release_detail(release)
+        destination=channel_tag(pre)
+        keep_names={a["name"] for r in kept if r["prerelease"] is pre for a in r["assets"]}
+        for asset in current.get("assets") or []:
+            name=asset.get("name","")
+            match=re.fullmatch(r"GameLauncher-(v\d+\.\d+\.\d+(?:-test\.\d+)?)-Windows-x64\.zip(\.sha256)?",name)
+            if not match or name in keep_names:
+                continue
+            tag=PROJECT+"-"+match[1]
+            record={"tag_name":tag,"draft":False,"prerelease":"-test." in tag}
+            version=version_of(record)
+            cutoff=cutoffs.get(record["prerelease"])
+            if record["prerelease"]!=pre:
+                if not (not pre and record["prerelease"] and (tag in keep_tags or (cutoff is not None and version<cutoff))):
+                    continue
+            elif cutoff is None or version>=cutoff:
+                continue
+            original=NAMES[1] if match[2] else NAMES[0]
+            remote=archived_assets(record)[original]
+            with tempfile.TemporaryDirectory() as tmp:
+                path=Path(tmp)/name
+                public_download(destination,name,path,remote["size"])
+                if path.stat().st_size!=remote["size"] or "sha256:"+sha(path)!=remote["digest"]:
+                    raise RuntimeError("Archived attachment digest mismatch: "+name)
             api("DELETE",f"/{REPO}/-/releases/{quote(str(current['id']),safe='')}/assets/{quote(str(asset['id']),safe='')}",allowed=(200,204),operation="asset deletion")
-            log("Removed retired attachment: "+name)
+            log("Removed archived CNB attachment: "+name)
 
 
 def main():
@@ -347,7 +388,7 @@ def main():
         raise RuntimeError("Source checksum mismatch")
     record={"tag_name":VERSION_TAG,"prerelease":"-test." in VERSION,"draft":False,
             "assets":[{"name":name,"digest":"sha256:"+expected[name],"size":(ROOT/name).stat().st_size} for name in NAMES]}
-    release=get_release(PROJECT,"游戏启动管理器")
+    releases_by_channel={pre:channel_release(pre) for pre in (False,True)}
     index_release=get_release("manifests","Software release manifests")
     with tempfile.TemporaryDirectory() as tmp:
         root=Path(tmp)
@@ -363,18 +404,18 @@ def main():
         previous=next((e for e in entries if e["tag_name"]==VERSION_TAG),None)
         if previous:
             known={a["name"]:a["digest"] for a in previous["assets"]}
-            if any(known.get(grouped_name(VERSION_TAG,n) if previous.get("download_tag")==PROJECT else n)!="sha256:"+expected[n] for n in NAMES):
+            if any(known.get(grouped_name(VERSION_TAG,n) if previous.get("download_tag") in (PROJECT,PROJECT+"-test") else n)!="sha256:"+expected[n] for n in NAMES):
                 raise RuntimeError("Immutable launcher release changed")
         all_entries=[e for e in entries if e["tag_name"]!=VERSION_TAG]+[record]
         selected=keep_recent(all_entries)
         kept=[]
         for entry in selected:
-            kept.append(group_record(entry,release,root,{n:ROOT/n for n in NAMES} if entry["tag_name"]==VERSION_TAG else None))
+            kept.append(group_record(entry,releases_by_channel[entry["prerelease"]],root,{n:ROOT/n for n in NAMES} if entry["tag_name"]==VERSION_TAG else None))
         content=(json.dumps({"schema":1,"project":PROJECT,"releases":kept},ensure_ascii=False,indent=2)+"\n").encode()
         if not index.exists() or index.read_bytes()!=content:
             index.write_bytes(content)
             upload(index_release,"manifests",index,overwrite=exists)
-        cleanup(release,all_entries,kept)
+        cleanup(releases_by_channel,kept)
     log("CNB grouped launcher release and manifest verified: "+VERSION_TAG)
 
 
