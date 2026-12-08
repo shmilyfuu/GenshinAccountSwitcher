@@ -225,18 +225,16 @@ namespace winrt::GameLauncher::implementation {
         item.Content(card);
         item.PointerEntered([hover,selectedHover](auto const& sender,auto const&){
             auto row=sender.template as<GridViewItem>();
+            row.Tag(box_value(true));
             if(auto surface=row.Content().template try_as<Border>())surface.Style(row.IsSelected()?selectedHover:hover);
         });
         auto reset=[normal,selected](auto const& sender,auto const&){
             auto row=sender.template as<GridViewItem>();
+            row.Tag(box_value(false));
             if(auto surface=row.Content().template try_as<Border>())surface.Style(row.IsSelected()?selected:normal);
         };
         item.PointerExited(reset);
         item.PointerCanceled(reset);
-        item.RegisterPropertyChangedCallback(GridViewItem::IsSelectedProperty(),[normal,selected](auto const& sender,auto const&){
-            auto row=sender.template as<GridViewItem>();
-            if(auto surface=row.Content().template try_as<Border>())surface.Style(row.IsSelected()?selected:normal);
-        });
         ToolTipService::SetToolTip(item,box_value(H(account.name + L"\nUID " + account.uid)));
         return item;
     }
@@ -301,8 +299,22 @@ namespace winrt::GameLauncher::implementation {
         }
     }
 
-    void MainWindow::OnAccountSelectionChanged(IInspectable const&, SelectionChangedEventArgs const&)
+    void MainWindow::OnAccountSelectionChanged(IInspectable const&, SelectionChangedEventArgs const& args)
     {
+        auto resources=Root().Resources();
+        auto updateStyle=[&](IInspectable const& value,bool selected){
+            auto row=value.try_as<GridViewItem>();
+            if(!row)return;
+            auto card=row.Content().try_as<Border>();
+            if(!card)return;
+            const bool hover=unbox_value_or<bool>(row.Tag(),false);
+            const wchar_t* key=selected
+                ? (hover?L"AccountCardSelectedHoverSurface":L"AccountCardSelectedSurface")
+                : (hover?L"AccountCardHoverSurface":L"AccountCardSurface");
+            card.Style(resources.Lookup(box_value(hstring(key))).as<Style>());
+        };
+        for(auto const& value:args.RemovedItems())updateStyle(value,false);
+        for(auto const& value:args.AddedItems())updateStyle(value,true);
         if (m_rebuildingAccounts) return;
         m_selectedIndex = AccountsList().SelectedIndex();
         UpdateButtonStates();
