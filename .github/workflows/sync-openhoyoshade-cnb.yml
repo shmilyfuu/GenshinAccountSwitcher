@@ -1,0 +1,35 @@
+name: Sync OpenHoYoShade to CNB
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/sync-openhoyoshade-cnb.yml'
+      - '.github/scripts/sync-openhoyoshade-cnb.py'
+  schedule:
+    - cron: '17 */4 * * *'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: cnb-game-launcher-publish
+  cancel-in-progress: false
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          ref: 77348640e93a8cf58f8f41c89ba8c726922df83a
+          path: cnb-lib
+          persist-credentials: false
+      - name: Sync verified upstream release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CNB_TOKEN: ${{ secrets.CNB_TOKEN }}
+          CNB_REPO: ${{ vars.CNB_REPO }}
+          CNB_BRANCH: ${{ vars.CNB_BRANCH }}
+        run: |
+          python3 -m pip install requests
+          python3 .github/scripts/sync-openhoyoshade-cnb.py
