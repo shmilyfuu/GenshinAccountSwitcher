@@ -51,7 +51,7 @@ private:
     UINT taskbarCreated{};
     void InitTray();
     static int MinimumWindowWidth(HWND,bool,UINT) noexcept;
-    void EnsureMinimumWindowWidth();
+    void ResizeForNavigationPane(bool previous,bool opened);
     void RemoveTray() noexcept;
     void RestoreWindow();
     void TrayMenu();

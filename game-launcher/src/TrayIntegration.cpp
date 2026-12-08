@@ -21,12 +21,20 @@ int MainWindow::MinimumWindowWidth(HWND hwnd,bool paneOpen,UINT dpi) noexcept{
         return rect.right-rect.left;
     return clientWidth;
 }
-void MainWindow::EnsureMinimumWindowWidth(){
+void MainWindow::ResizeForNavigationPane(bool previous,bool opened){
     auto hwnd=Hwnd();
-    RECT rect{};if(IsZoomed(hwnd)||IsIconic(hwnd)||!GetWindowRect(hwnd,&rect))return;
-    const int width=MinimumWindowWidth(hwnd,Navigation().IsPaneOpen(),GetDpiForWindow(hwnd));
-    if(rect.right-rect.left<width)
-        SetWindowPos(hwnd,nullptr,0,0,width,rect.bottom-rect.top,SWP_NOMOVE|SWP_NOZORDER|SWP_NOACTIVATE);
+    RECT rect{};if(previous==opened||IsZoomed(hwnd)||IsIconic(hwnd)||!GetWindowRect(hwnd,&rect))return;
+    const auto dpi=GetDpiForWindow(hwnd);
+    const auto paneWidth=[dpi](bool open){return MulDiv(static_cast<int>(open?gas::kExpandedPaneWidth:gas::kCompactPaneWidth),dpi,96);};
+    const int original=rect.right-rect.left;
+    int width=(std::max)(MinimumWindowWidth(hwnd,opened,dpi),original+paneWidth(opened)-paneWidth(previous));
+    int x=rect.left;
+    MONITORINFO info{sizeof(info)};
+    if(GetMonitorInfoW(MonitorFromWindow(hwnd,MONITOR_DEFAULTTONEAREST),&info)){
+        width=(std::min)(width,static_cast<int>(info.rcWork.right-info.rcWork.left));
+        x=std::clamp(x,static_cast<int>(info.rcWork.left),static_cast<int>(info.rcWork.right-width));
+    }
+    SetWindowPos(hwnd,nullptr,x,rect.top,width,rect.bottom-rect.top,SWP_NOZORDER|SWP_NOACTIVATE);
 }
 void MainWindow::InitTray(){
     auto hwnd=Hwnd();

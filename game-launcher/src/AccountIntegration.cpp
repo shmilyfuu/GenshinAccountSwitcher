@@ -225,7 +225,7 @@ namespace winrt::GameLauncher::implementation {
         const double available=list.ActualWidth();
         if(available<=0)return;
         constexpr double gap=8.0;
-        const int columns=available>=336.0?2:1;
+        const int columns=available>=384.0?2:1;
         const double slot=available/columns;
         if(slot<=gap)return;
         if(auto panel=list.ItemsPanelRoot().try_as<ItemsWrapGrid>()){

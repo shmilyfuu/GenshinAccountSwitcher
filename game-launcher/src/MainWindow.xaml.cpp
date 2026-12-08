@@ -137,8 +137,16 @@ void MainWindow::OnLoaded(IInspectable const&,RoutedEventArgs const&){
             auto tag=unbox_value_or<hstring>(item.Tag(),hstring{});if(tag.empty())return;
             for(auto& s:sessions)if(s->profile.id==W(tag)){Select(s.get());return;}
         });
-        Navigation().PaneOpened([this](auto const&,auto const&){if(!syncing){prefs.paneOpen=true;EnsureMinimumWindowWidth();StorePrefs();}});
-        Navigation().PaneClosed([this](auto const&,auto const&){if(!syncing){prefs.paneOpen=false;StorePrefs();}});
+        Navigation().RegisterPropertyChangedCallback(NavigationView::IsPaneOpenProperty(),[this](auto const&,auto const&){
+            if(closing)return;
+            const bool opened=Navigation().IsPaneOpen();
+            const bool previous=prefs.paneOpen;
+            if(opened==previous)return;
+            prefs.paneOpen=opened;
+            ResizeForNavigationPane(previous,opened);
+            SaveWindowPlacement();
+            StorePrefs();
+        });
         InitTray();
         profileDragTimer=DispatcherQueue().CreateTimer();
         profileDragTimer.Interval(std::chrono::milliseconds(16));profileDragTimer.IsRepeating(true);
