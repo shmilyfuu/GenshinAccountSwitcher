@@ -110,9 +110,10 @@ MainWindow::MainWindow(){
     Navigation().OpenPaneLength(gas::kExpandedPaneWidth);
     Navigation().CompactPaneLength(gas::kCompactPaneWidth);
     auto resources=Navigation().Resources();
-    resources.Insert(box_value(L"NavigationViewItemOnLeftIconBoxHeight"),box_value(gas::kGameIconSize+4.0));
     resources.Insert(box_value(L"NavigationViewItemOnLeftMinHeight"),box_value(gas::kNavigationItemHeight));
     AddItem().MinHeight(gas::kNavigationItemHeight);
+    AccountsList().SizeChanged([this](auto const&,auto const&){UpdateAccountGridLayout();});
+    AccountsList().Loaded([this](auto const&,auto const&){UpdateAccountGridLayout();});
 }
 HWND MainWindow::Hwnd(){HWND h{};Microsoft::UI::Xaml::Window window=*this;window.as<::IWindowNative>()->get_WindowHandle(&h);return h;}
 void MainWindow::OnLoaded(IInspectable const&,RoutedEventArgs const&){
@@ -296,6 +297,7 @@ void MainWindow::RebuildNav(){
     auto items=Navigation().MenuItems();items.Clear();
     for(auto const& s:sessions){
         NavigationViewItem item;item.Content(box_value(H(s->profile.name)));item.Tag(box_value(H(s->profile.id)));
+        item.Resources().Insert(box_value(L"NavigationViewItemOnLeftIconBoxHeight"),box_value(gas::kGameIconSize+4.0));
         item.MinHeight(gas::kNavigationItemHeight);
         item.Icon(ExeIcon(s->profile.game));
         auto id=s->profile.id;

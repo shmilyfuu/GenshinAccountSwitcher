@@ -81,7 +81,8 @@ private:
     void RefreshUi(bool rebuildAccounts=true,bool showRefreshStatus=false);
     gas::CurrentState ClassifyProbe(gas::CurrentProbe const&,bool);
     static bool IdentitySnapshotEquals(gas::RegistrySnapshot const&,gas::RegistrySnapshot const&) noexcept;
-    Microsoft::UI::Xaml::Controls::ListViewItem BuildAccountItem(int);
+    Microsoft::UI::Xaml::Controls::GridViewItem BuildAccountItem(int);
+    void UpdateAccountGridLayout();
     void RebuildAccounts();
     void UpdateButtonStates();
     bool IsInteractionBlocked() const;

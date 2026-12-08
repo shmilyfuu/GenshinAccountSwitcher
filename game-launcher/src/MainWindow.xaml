@@ -20,7 +20,7 @@
                 </Grid>
                 <Grid x:Name="ProfilePage" HorizontalAlignment="Stretch" Padding="0,12,0,10" RowSpacing="10" Visibility="Collapsed">
                     <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-                    <Grid ColumnSpacing="8" Margin="12,0,12,0">
+                    <Grid ColumnSpacing="8" Margin="24,0,24,0">
                         <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                         <TextBlock x:Name="ProfileTitle" Style="{StaticResource TitleTextBlockStyle}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
                         <Button x:Name="ProfileMenu" Grid.Column="1" Width="36" Height="32" Padding="0" AutomationProperties.Name="配置操作">
@@ -45,7 +45,7 @@
                         </Button>
                     </Grid>
                     <ScrollViewer x:Name="ProfileScroll" Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-                        <StackPanel Spacing="8" Padding="12,0,12,0">
+                        <StackPanel Spacing="8" Padding="24,0,24,0">
                     <Grid x:Name="AccountPane" Visibility="Collapsed">
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto"/>
@@ -58,7 +58,7 @@
                         BorderBrush="{ThemeResource ControlStrokeColorDefaultBrush}"
                         BorderThickness="1"
                         CornerRadius="{ThemeResource ControlCornerRadius}"
-                        Padding="12,10"
+                        Padding="16,10"
                         MinHeight="64">
                     <Grid ColumnSpacing="8" VerticalAlignment="Center">
                         <Grid.ColumnDefinitions>
@@ -120,7 +120,7 @@
                                VerticalAlignment="Center" />
                 </Grid>
 
-                <ListView x:Name="AccountsList"
+                <GridView x:Name="AccountsList"
                           Grid.Row="1"
                           SelectionMode="Single"
                           IsItemClickEnabled="False"
@@ -130,15 +130,21 @@
                           ScrollViewer.HorizontalScrollBarVisibility="Disabled"
                           ScrollViewer.HorizontalScrollMode="Disabled"
                           Padding="0"
-                          SelectionChanged="OnAccountSelectionChanged" />
+                          SelectionChanged="OnAccountSelectionChanged">
+                    <GridView.ItemsPanel>
+                        <ItemsPanelTemplate>
+                            <ItemsWrapGrid Orientation="Horizontal" MaximumRowsOrColumns="2" ItemWidth="160" ItemHeight="56"/>
+                        </ItemsPanelTemplate>
+                    </GridView.ItemsPanel>
+                </GridView>
             </Grid>
             </Grid>
                             <TextBlock Text="启动配置" Style="{StaticResource BodyStrongTextBlockStyle}" Margin="0,4,0,0"/>
                         <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="{ThemeResource ControlCornerRadius}">
                             <StackPanel>
-                            <Grid ColumnSpacing="8" MinHeight="56" Padding="0,0,6,0">
+                            <Grid ColumnSpacing="8" MinHeight="56" Padding="0,0,16,0">
                                 <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="0"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                                <Button Tag="Launch" Click="OnProfileSectionClick" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" VerticalAlignment="Stretch" Background="Transparent" BorderThickness="0" Padding="12,8" AutomationProperties.Name="游戏程序">
+                                <Button Tag="Launch" Click="OnProfileSectionClick" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" VerticalAlignment="Stretch" Background="Transparent" BorderThickness="0" Padding="16,8" AutomationProperties.Name="游戏程序">
                                     <Grid ColumnSpacing="12">
                                         <Grid.ColumnDefinitions><ColumnDefinition Width="20"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
                                         <FontIcon Glyph="&#xE7F4;" FontSize="18" VerticalAlignment="Center"/>
@@ -153,7 +159,7 @@
                                     <FontIcon x:Name="LaunchChevron" Glyph="&#xE70D;" FontSize="12"/>
                                 </Button>
                             </Grid>
-                                <StackPanel x:Name="LaunchDetails" Visibility="Collapsed" Spacing="10" Padding="12,0,12,12">
+                                <StackPanel x:Name="LaunchDetails" Visibility="Collapsed" Spacing="10" Padding="16,0,16,16">
                                     <Border Height="1" Background="{ThemeResource CardStrokeColorDefaultBrush}" Margin="0,0,0,2"/>
                                     <TextBlock Text="游戏程序" Style="{StaticResource BodyStrongTextBlockStyle}"/>
                                     <Grid ColumnSpacing="8">
@@ -175,9 +181,9 @@
 
                         <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="{ThemeResource ControlCornerRadius}">
                             <StackPanel>
-                            <Grid ColumnSpacing="8" MinHeight="56" Padding="0,0,6,0">
+                            <Grid ColumnSpacing="8" MinHeight="56" Padding="0,0,16,0">
                                 <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                                <Button Tag="Shade" Click="OnProfileSectionClick" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" VerticalAlignment="Stretch" Background="Transparent" BorderThickness="0" Padding="12,8" AutomationProperties.Name="ReShade">
+                                <Button Tag="Shade" Click="OnProfileSectionClick" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" VerticalAlignment="Stretch" Background="Transparent" BorderThickness="0" Padding="16,8" AutomationProperties.Name="ReShade">
                                     <Grid ColumnSpacing="12">
                                         <Grid.ColumnDefinitions><ColumnDefinition Width="20"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
                                         <FontIcon Glyph="&#xE790;" FontSize="18" VerticalAlignment="Center"/>
@@ -192,7 +198,7 @@
                                     <FontIcon x:Name="ShadeChevron" Glyph="&#xE70D;" FontSize="12"/>
                                 </Button>
                             </Grid>
-                                <StackPanel x:Name="ShadeDetails" Visibility="Collapsed" Spacing="10" Padding="12,0,12,12">
+                                <StackPanel x:Name="ShadeDetails" Visibility="Collapsed" Spacing="10" Padding="16,0,16,16">
                                     <Border Height="1" Background="{ThemeResource CardStrokeColorDefaultBrush}" Margin="0,0,0,2"/>
                                 <Grid ColumnSpacing="8">
                                     <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
@@ -241,9 +247,9 @@
 
                         <Border x:Name="FpsPane" Visibility="Collapsed" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="{ThemeResource ControlCornerRadius}">
                             <StackPanel>
-                            <Grid ColumnSpacing="8" MinHeight="56" Padding="0,0,6,0">
+                            <Grid ColumnSpacing="8" MinHeight="56" Padding="0,0,16,0">
                                 <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                                <Button Tag="Fps" Click="OnProfileSectionClick" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" VerticalAlignment="Stretch" Background="Transparent" BorderThickness="0" Padding="12,8" AutomationProperties.Name="帧率解锁">
+                                <Button Tag="Fps" Click="OnProfileSectionClick" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" VerticalAlignment="Stretch" Background="Transparent" BorderThickness="0" Padding="16,8" AutomationProperties.Name="帧率解锁">
                                     <Grid ColumnSpacing="12">
                                         <Grid.ColumnDefinitions><ColumnDefinition Width="20"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
                                         <FontIcon Glyph="&#xE9D9;" FontSize="18" VerticalAlignment="Center"/>
@@ -258,7 +264,7 @@
                                     <FontIcon x:Name="FpsChevron" Glyph="&#xE70D;" FontSize="12"/>
                                 </Button>
                             </Grid>
-                                <StackPanel x:Name="FpsDetails" Visibility="Collapsed" Spacing="10" Padding="12,0,12,12">
+                                <StackPanel x:Name="FpsDetails" Visibility="Collapsed" Spacing="10" Padding="16,0,16,16">
                                     <Border Height="1" Background="{ThemeResource CardStrokeColorDefaultBrush}" Margin="0,0,0,2"/>
                                         <NumberBox x:Name="FpsNumber" Header="目标帧率" Minimum="1" Maximum="1000" Value="120" SpinButtonPlacementMode="Compact"/>
                                         <Slider x:Name="FpsSlider" Minimum="1" Maximum="1000" Value="120" StepFrequency="1"/>
@@ -272,17 +278,17 @@
 
                         </StackPanel>
                     </ScrollViewer>
-                    <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Right" Margin="12,0,12,0" Spacing="8">
+                    <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Right" Margin="24,0,24,0" Spacing="8">
                         <Button x:Name="SwitchButton" Content="切换账号" Height="32" MinWidth="88" Visibility="Collapsed" Click="OnAccountSwitchClick"/>
                         <Button x:Name="StartButton" Content="启动游戏" Style="{StaticResource AccentButtonStyle}" Height="32" MinWidth="112" Click="OnStartClick"/>
                     </StackPanel>
                 </Grid>
-                <Grid x:Name="SettingsPage" MaxWidth="600" HorizontalAlignment="Stretch" Padding="16,12,16,12" Visibility="Collapsed">
+                <Grid x:Name="SettingsPage" MaxWidth="600" HorizontalAlignment="Stretch" Padding="24,12,24,12" Visibility="Collapsed">
                     <ScrollViewer>
                         <StackPanel Spacing="12">
                             <TextBlock Text="设置" Style="{StaticResource TitleTextBlockStyle}"/>
                             <TextBlock Text="常规" Style="{StaticResource BodyStrongTextBlockStyle}"/>
-                            <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="{ThemeResource ControlCornerRadius}" Padding="12">
+                            <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="{ThemeResource ControlCornerRadius}" Padding="16">
                                 <Grid ColumnSpacing="8">
                                     <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                                     <TextBlock Text="关闭窗口时" VerticalAlignment="Center"/>
@@ -306,14 +312,14 @@
                                 </Grid>
                             </Border>
                             <TextBlock Text="更新" Style="{StaticResource BodyStrongTextBlockStyle}"/>
-                            <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="{ThemeResource ControlCornerRadius}" Padding="12">
+                            <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="{ThemeResource ControlCornerRadius}" Padding="16">
                                 <Grid ColumnSpacing="8">
                                     <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                                     <StackPanel Spacing="2"><TextBlock Text="游戏启动管理器"/><TextBlock x:Name="AppVersion" Style="{StaticResource CaptionTextBlockStyle}"/></StackPanel>
                                     <Button x:Name="CheckButton" Grid.Column="1" Content="检查更新" Click="OnCheckClick"/>
                                 </Grid>
                             </Border>
-                            <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="{ThemeResource ControlCornerRadius}" Padding="12">
+                            <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="{ThemeResource ControlCornerRadius}" Padding="16">
                                 <Grid ColumnSpacing="8">
                                     <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                                     <TextBlock Text="下载来源" VerticalAlignment="Center"/>
@@ -335,7 +341,7 @@
                                     </DropDownButton>
                                 </Grid>
                             </Border>
-                            <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="{ThemeResource ControlCornerRadius}" Padding="12">
+                            <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="{ThemeResource ControlCornerRadius}" Padding="16">
                                 <Grid ColumnSpacing="8">
                                     <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                                     <TextBlock Text="接收测试版更新" VerticalAlignment="Center"/>

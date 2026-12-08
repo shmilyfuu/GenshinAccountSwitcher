@@ -1,6 +1,7 @@
 #include "pch.h"
 #include "MainWindow.xaml.h"
 #include <algorithm>
+#include <cmath>
 #include <objbase.h>
 using namespace winrt;
 using namespace Microsoft::UI::Xaml;
@@ -157,50 +158,55 @@ namespace winrt::GameLauncher::implementation {
         }
     }
 
-    ListViewItem MainWindow::BuildAccountItem(int index)
+    GridViewItem MainWindow::BuildAccountItem(int index)
     {
         auto const& account = m_core.Accounts().at(static_cast<size_t>(index));
-        ListViewItem item;
+        GridViewItem item;
         item.HorizontalContentAlignment(HorizontalAlignment::Stretch);
-        item.MinHeight(40);
-        item.Padding(Thickness{ 0, 0, 0, 0 });
+        item.VerticalContentAlignment(VerticalAlignment::Center);
+        item.MinWidth(0);
+        item.MinHeight(0);
+        item.Height(52);
+        item.Margin(Thickness{ 4, 2, 4, 2 });
+        item.Padding(Thickness{ 12, 4, 12, 4 });
 
-        Border card;
-        card.CornerRadius(CornerRadius{ 4, 4, 4, 4 });
-        card.BorderThickness(Thickness{ 0 });
-        card.Padding(MakeThickness(12, 0, 12, 0));
-        card.Background(MakeBrush(0x00, 0, 0, 0));
-
-        Grid row;
-        row.Height(40);
-        row.ColumnSpacing(8);
-        ColumnDefinition c0; c0.Width(GridLength{ 1, GridUnitType::Star });
-        ColumnDefinition c1; c1.Width(GridLength{ 1, GridUnitType::Auto });
-        row.ColumnDefinitions().Append(c0);
-        row.ColumnDefinitions().Append(c1);
+        StackPanel content;
+        content.Spacing(2);
+        content.VerticalAlignment(VerticalAlignment::Center);
 
         TextBlock name;
         name.Text(H(account.name));
         name.FontSize(14);
         name.FontWeight(Windows::UI::Text::FontWeights::SemiBold());
-        name.VerticalAlignment(VerticalAlignment::Center);
-        name.HorizontalAlignment(HorizontalAlignment::Left);
         name.TextTrimming(TextTrimming::CharacterEllipsis);
-        row.Children().Append(name);
+        content.Children().Append(name);
 
         TextBlock uid;
         uid.Text(H(L"UID " + account.uid));
         uid.FontSize(12);
         uid.Opacity(0.62);
-        uid.VerticalAlignment(VerticalAlignment::Center);
-        uid.HorizontalAlignment(HorizontalAlignment::Right);
-        uid.TextAlignment(TextAlignment::Right);
-        Grid::SetColumn(uid, 1);
-        row.Children().Append(uid);
+        uid.TextTrimming(TextTrimming::CharacterEllipsis);
+        content.Children().Append(uid);
 
-        card.Child(row);
-        item.Content(card);
+        item.Content(content);
+        ToolTipService::SetToolTip(item,box_value(H(account.name + L"\nUID " + account.uid)));
         return item;
+    }
+
+    void MainWindow::UpdateAccountGridLayout()
+    {
+        auto list=AccountsList();
+        const double available=list.ActualWidth();
+        if(available<=0)return;
+        const int columns=available>=336.0?2:1;
+        const double slot=std::floor((available-2.0)/columns);
+        if(slot<=8.0)return;
+        if(auto panel=list.ItemsPanelRoot().try_as<ItemsWrapGrid>()){
+            panel.MaximumRowsOrColumns(columns);
+            panel.ItemWidth(slot);
+        }
+        for(auto const& value:list.Items())
+            if(auto item=value.try_as<GridViewItem>())item.Width(slot-8.0);
     }
 
     void MainWindow::RebuildAccounts()
@@ -210,6 +216,7 @@ namespace winrt::GameLauncher::implementation {
         for (int i = 0; i < static_cast<int>(m_core.Accounts().size()); ++i)
             AccountsList().Items().Append(BuildAccountItem(i));
 
+        UpdateAccountGridLayout();
         AccountsList().SelectedIndex(m_selectedIndex);
         m_rebuildingAccounts = false;
     }

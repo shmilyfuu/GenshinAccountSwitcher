@@ -393,6 +393,7 @@ namespace gas::updates
             PROCESS_INFORMATION pi{};
             if(!CreateProcessW(exe.c_str(),command.data(),nullptr,nullptr,FALSE,0,nullptr,
                 exe.parent_path().c_str(),&si,&pi))throw std::runtime_error("update-launch");
+            AllowSetForegroundWindow(pi.dwProcessId);
             CloseHandle(pi.hThread);CloseHandle(pi.hProcess);
         }
 
@@ -829,6 +830,10 @@ namespace gas::updates
             }else SetWindowPos(hwnd,nullptr,0,0,width,height,SWP_NOMOVE|SWP_NOZORDER|SWP_FRAMECHANGED);
         }
         gas::ShowAppWindow(window);
+        if(hwnd){
+            SetWindowPos(hwnd,HWND_TOPMOST,0,0,0,0,SWP_NOMOVE|SWP_NOSIZE|SWP_SHOWWINDOW);
+            SetForegroundWindow(hwnd);
+        }
         ApplyAsync(window,status,bar,close);
     }
 }
