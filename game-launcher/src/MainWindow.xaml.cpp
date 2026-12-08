@@ -54,9 +54,11 @@ void MainWindow::OnLoaded(IInspectable const&,RoutedEventArgs const&){
         root=gas::Root();gas::updates::CleanupFinishedUpdates(root);prefs=gas::LoadPreferences(root);
         std::wstring warnings;for(auto& p:gas::LoadProfiles(root,warnings)){if(p.frameworkName.empty()&&!gas::TargetRunning(p.game))try{auto migrated=p;gas::SaveProfile(root,migrated);p=std::move(migrated);if(p.shade&&shade::missing(gas::Injector(root,p).parent_path()).empty())try{gas::Log(root,p,gas::PrepareIni(root,p));}catch(...){gas::Log(root,p,L"ReShade.ini 检查失败："+Error());}}catch(...){warnings+=p.name+L" 框架目录迁移失败；";}AddSession(std::move(p));}
         InitializeAccounts();
+        auto rank=[&](auto const& s){return std::find(prefs.order.begin(),prefs.order.end(),s->profile.id)-prefs.order.begin();};
+        std::stable_sort(sessions.begin(),sessions.end(),[&](auto const& a,auto const& b){return rank(a)<rank(b);});
         Navigation().IsPaneOpen(prefs.paneOpen);RefreshSource();TestUpdates().IsOn(prefs.allowTestUpdates);AppVersion().Text(gas::kAppVersion);
         Navigation().ItemInvoked([this](auto const&,NavigationViewItemInvokedEventArgs const& e){
-            if(syncing||closing||dialogOpen||installing||m_operationBusy)return;
+            if(syncing||closing||dialogOpen||installing||m_operationBusy||profileDragging)return;
             SaveArguments();
             if(e.IsSettingsInvoked()){ShowSettings();return;}
             auto item=e.InvokedItemContainer().try_as<NavigationViewItem>();
@@ -68,6 +70,10 @@ void MainWindow::OnLoaded(IInspectable const&,RoutedEventArgs const&){
         Navigation().PaneOpened([this](auto const&,auto const&){if(!syncing){prefs.paneOpen=true;StorePrefs();}});
         Navigation().PaneClosed([this](auto const&,auto const&){if(!syncing){prefs.paneOpen=false;StorePrefs();}});
         RestoreWindowPlacement();InitTray();
+        profileDragTimer=DispatcherQueue().CreateTimer();
+        profileDragTimer.Interval(std::chrono::milliseconds(16));profileDragTimer.IsRepeating(true);
+        profileDragTimer.Tick([this](auto const&,auto const&){TrackProfileDrag();});
+
         RebuildNav();gas::Session* initial=nullptr;
         for(auto& s:sessions)if(s->profile.id==prefs.selected)initial=s.get();
         if(!initial&&!sessions.empty())initial=sessions.front().get();Select(initial);
@@ -76,7 +82,7 @@ void MainWindow::OnLoaded(IInspectable const&,RoutedEventArgs const&){
         timer.Tick([this](auto const&,auto const&){Tick();});timer.Start();
         updateTimer=queue.CreateTimer();updateTimer.Interval(std::chrono::hours(1));updateTimer.IsRepeating(true);
         updateTimer.Tick([this](auto const&,auto const&){CheckAsync(false);});updateTimer.Start();
-        AppWindow().Closing([this](auto const&,auto const& e){if((installing||m_operationBusy||m_settlementRunning||dialogOpen)&&!handoff){e.Cancel(true);return;}SaveWindowPlacement();if(trayAdded&&!exitRequested&&!handoff){e.Cancel(true);ShowWindow(Hwnd(),SW_HIDE);return;}RemoveTray();closing=true;m_appExiting=true;CloseFpsWorkerHandle();if(control&&control->CanCancel())control->Cancel();if(timer)timer.Stop();if(updateTimer)updateTimer.Stop();for(auto& s:sessions)s->stop();});
+        AppWindow().Closing([this](auto const&,auto const& e){if((installing||m_operationBusy||m_settlementRunning||dialogOpen)&&!handoff){e.Cancel(true);return;}EndProfileDrag();SaveWindowPlacement();if(trayAdded&&!exitRequested&&!handoff){e.Cancel(true);ShowWindow(Hwnd(),SW_HIDE);return;}RemoveTray();closing=true;m_appExiting=true;CloseFpsWorkerHandle();if(control&&control->CanCancel())control->Cancel();if(timer)timer.Stop();if(updateTimer)updateTimer.Stop();for(auto& s:sessions)s->stop();});
         if(!warnings.empty())SetProgress(warnings,-1);
         CheckAsync(false);
     }catch(...){syncing=false;SetProgress(L"加载配置失败："+Error(),-1);}
@@ -86,8 +92,8 @@ std::wstring MainWindow::Browse(){
     o.lpstrFilter=L"可执行程序 (*.exe)\0*.exe\0\0";o.Flags=OFN_FILEMUSTEXIST|OFN_PATHMUSTEXIST|OFN_NOCHANGEDIR|OFN_EXPLORER;
     return GetOpenFileNameW(&o)?std::wstring(b):std::wstring{};
 }
-void MainWindow::Open(fs::path const& p){if(p.empty())return;auto r=reinterpret_cast<INT_PTR>(ShellExecuteW(Hwnd(),L"open",p.c_str(),nullptr,nullptr,SW_SHOWNORMAL));if(r<=32)StatusText().Text(L"无法打开指定路径");}
-void MainWindow::StorePrefs(){try{gas::SavePreferences(root,prefs);}catch(...){SetProgress(L"保存软件设置失败："+Error(),-1);}}
+void MainWindow::Open(fs::path const& p){if(p.empty())return;auto r=reinterpret_cast<INT_PTR>(ShellExecuteW(Hwnd(),L"open",p.c_str(),nullptr,nullptr,SW_SHOWNORMAL));if(r<=32){if(current){current->status=L"无法打开指定路径";RefreshStatusBar();}else SetProgress(L"无法打开指定路径",-1);}}
+void MainWindow::StorePrefs(){try{prefs.order.clear();for(auto const& s:sessions)prefs.order.push_back(s->profile.id);gas::SavePreferences(root,prefs);}catch(...){SetProgress(L"保存软件设置失败："+Error(),-1);}}
 void MainWindow::AddSession(gas::Profile p){
     auto s=std::make_unique<gas::Session>(root,std::move(p));
     s->conflict=[this](gas::Session const& v){return Conflict(v);};
@@ -102,10 +108,78 @@ bool MainWindow::Conflict(gas::Session const& s)const{
     }
     return false;
 }
+void MainWindow::MoveProfile(std::wstring const& from,std::wstring const& to,bool after){
+    if(from==to||closing||installing||dialogOpen||m_operationBusy)return;
+    auto a=std::find_if(sessions.begin(),sessions.end(),[&](auto const& s){return s->profile.id==from;});
+    auto b=std::find_if(sessions.begin(),sessions.end(),[&](auto const& s){return s->profile.id==to;});
+    if(a==sessions.end()||b==sessions.end())return;
+    auto moving=std::move(*a);sessions.erase(a);
+    b=std::find_if(sessions.begin(),sessions.end(),[&](auto const& s){return s->profile.id==to;});
+    if(after)++b;
+    sessions.insert(b,std::move(moving));
+    auto wasSyncing=syncing;syncing=true;RebuildNav();syncing=wasSyncing;StorePrefs();
+}
+void MainWindow::BeginProfileDrag(std::wstring const& id,Input::PointerRoutedEventArgs const& e){
+    if(closing||installing||dialogOpen||m_operationBusy||!profileDragTimer||sessions.size()<2)return;
+    if(e.Pointer().PointerDeviceType()!=Microsoft::UI::Input::PointerDeviceType::Mouse)return;
+    auto point=e.GetCurrentPoint(Root());
+    if(!point.Properties().IsLeftButtonPressed())return;
+    EndProfileDrag();
+    if(!GetCursorPos(&dragStartScreen))return;
+    draggedId=id;dragStartRoot=point.Position();profileDragTimer.Start();
+}
+void MainWindow::EndProfileDrag(){
+    if(profileDragTimer)profileDragTimer.Stop();
+    if(!draggedId.empty()){
+        for(auto const& v:Navigation().MenuItems())if(auto item=v.try_as<NavigationViewItem>();item&&unbox_value_or<hstring>(item.Tag(),hstring{})==H(draggedId))item.Opacity(1);
+    }
+    DropIndicator().Visibility(Visibility::Collapsed);
+    profileDragging=false;draggedId.clear();
+}
+void MainWindow::TrackProfileDrag(){
+    if(draggedId.empty()||closing||installing||dialogOpen||m_operationBusy||GetForegroundWindow()!=Hwnd()||(GetAsyncKeyState(VK_ESCAPE)&0x8000)){
+        EndProfileDrag();return;
+    }
+    POINT cursor{};if(!GetCursorPos(&cursor)){EndProfileDrag();return;}
+    const bool pressed=(GetAsyncKeyState(VK_LBUTTON)&0x8000)!=0;
+    const double scale=Root().XamlRoot().RasterizationScale();
+    if(scale<=0){EndProfileDrag();return;}
+    const double dx=(cursor.x-dragStartScreen.x)/scale,dy=(cursor.y-dragStartScreen.y)/scale;
+    if(!profileDragging&&std::max(std::abs(dx),std::abs(dy))>=6){
+        profileDragging=true;
+        for(auto const& v:Navigation().MenuItems())if(auto item=v.try_as<NavigationViewItem>();item&&unbox_value_or<hstring>(item.Tag(),hstring{})==H(draggedId))item.Opacity(0.55);
+    }
+    std::wstring targetId;bool after=false;
+    DropIndicator().Visibility(Visibility::Collapsed);
+    if(profileDragging){
+        const double px=dragStartRoot.X+dx,py=dragStartRoot.Y+dy;
+        for(auto const& v:Navigation().MenuItems()){
+            auto item=v.try_as<NavigationViewItem>();if(!item||item.ActualHeight()<=0||item.ActualWidth()<=0)continue;
+            auto id=W(unbox_value_or<hstring>(item.Tag(),hstring{}));if(id.empty()||id==draggedId)continue;
+            auto pos=item.TransformToVisual(Root()).TransformPoint(Windows::Foundation::Point{0,0});
+            const double pane=Navigation().IsPaneOpen()?Navigation().OpenPaneLength():Navigation().CompactPaneLength();
+            const double width=(std::min)(item.ActualWidth(),pane);
+            if(px<pos.X||px>=pos.X+width||py<pos.Y||py>=pos.Y+item.ActualHeight())continue;
+            targetId=id;after=py>=pos.Y+item.ActualHeight()/2;
+            DropIndicator().Width((std::max)(1.0,width-8));
+            Canvas::SetLeft(DropIndicator(),pos.X+4);Canvas::SetTop(DropIndicator(),pos.Y+(after?item.ActualHeight()-2:0));
+            DropIndicator().Visibility(Visibility::Visible);break;
+        }
+    }
+    if(!pressed){
+        const auto from=draggedId;
+        EndProfileDrag();
+        if(!targetId.empty())MoveProfile(from,targetId,after);
+    }
+}
 void MainWindow::RebuildNav(){
+    EndProfileDrag();
     auto items=Navigation().MenuItems();items.Clear();
     for(auto const& s:sessions){
-        NavigationViewItem item;item.Content(box_value(H(s->profile.name)));item.Tag(box_value(H(s->profile.id)));item.Icon(ExeIcon(s->profile.game));items.Append(item);
+        NavigationViewItem item;item.Content(box_value(H(s->profile.name)));item.Tag(box_value(H(s->profile.id)));item.Icon(ExeIcon(s->profile.game));
+        auto id=s->profile.id;
+        item.AddHandler(UIElement::PointerPressedEvent(),winrt::box_value(Input::PointerEventHandler([this,id](auto const&,Input::PointerRoutedEventArgs const& e){BeginProfileDrag(id,e);})),true);
+        items.Append(item);
         ToolTipService::SetToolTip(item,box_value(H(s->profile.name)));
         if(s.get()==current)Navigation().SelectedItem(item);
     }
@@ -120,7 +194,7 @@ void MainWindow::Select(gas::Session* s){
     }else{prefs.selected.clear();Navigation().SelectedItem(nullptr);}
     syncing=false;StorePrefs();RefreshAccountLayout();RefreshState();
 }
-void MainWindow::ShowSettings(){current=nullptr;RefreshAccountLayout();EmptyPage().Visibility(Visibility::Collapsed);ProfilePage().Visibility(Visibility::Collapsed);SettingsPage().Visibility(Visibility::Visible);}
+void MainWindow::ShowSettings(){current=nullptr;RefreshAccountLayout();EmptyPage().Visibility(Visibility::Collapsed);ProfilePage().Visibility(Visibility::Collapsed);SettingsPage().Visibility(Visibility::Visible);RefreshStatusBar();}
 void MainWindow::RefreshFields(){
     if(!current)return;bool before=syncing;syncing=true;auto const& p=current->profile;
     ProfileTitle().Text(H(p.name));GamePath().Text(H(p.game));LaunchPath().Text(H(p.launch));Arguments().Text(H(p.args));
@@ -134,6 +208,7 @@ void MainWindow::RefreshFields(){
 void MainWindow::RefreshState(){
     CheckButton().IsEnabled(!checking&&!installing&&!dialogOpen&&!m_operationBusy);DownloadSource().IsEnabled(!checking&&!installing&&!dialogOpen);TestUpdates().IsEnabled(!checking&&!installing&&!dialogOpen);
     Navigation().IsEnabled(!installing&&!m_operationBusy);
+    RefreshStatusBar();
     if(!current)return;auto& s=*current;
     bool editable=!s.busy()&&!installing&&!dialogOpen&&!m_operationBusy;
     for(auto const& c:{GameBrowse(),LaunchBrowse(),LaunchClear(),InjectorBrowse(),UseLocal(),InstallShade(),ProfileMenu()})c.IsEnabled(editable);
@@ -141,7 +216,6 @@ void MainWindow::RefreshState(){
     Arguments().IsEnabled(editable);ShadeEnabled().IsEnabled(editable);AutoWait().IsEnabled(s.profile.shade&&!installing&&!dialogOpen);
     StartButton().IsEnabled(!installing&&!dialogOpen&&s.stage!=gas::Stage::Running);
     StartButton().Content(box_value(s.stage==gas::Stage::Running?L"游戏运行中":s.stage==gas::Stage::Ready||s.stage==gas::Stage::Game?L"取消等待":L"启动游戏"));
-    if(StatusText().Text()!=H(s.status)){StatusText().Text(H(s.status));ToolTipService::SetToolTip(StatusText(),box_value(H(s.status)));}
     UpdateButtonStates();
 }
 bool MainWindow::Save(gas::Profile p){
@@ -226,7 +300,22 @@ bool MainWindow::RunningOrLaunching()const{
     for(auto const& s:sessions)if(s->stage==gas::Stage::Running||s->stage==gas::Stage::Game||gas::TargetRunning(s->profile.game))return true;
     return false;
 }
+void MainWindow::RefreshStatusBar(){
+    LogsButton().Visibility(ToVisibility(current!=nullptr));
+    if(control||handoff)return;
+    std::wstring status;
+    if(m_operationBusy)status=L"正在处理原神账号…";
+    else if(m_settlementRunning)status=L"正在同步原神账号状态…";
+    else if(!globalStatus.empty())status=globalStatus;
+    else if(current){
+        status=current->profile.name+L" · ";
+        if(IsGenshin(current)&&!credentialStatus.empty())status+=credentialStatus+(current->status.empty()?L"":L" · "+current->status);
+        else status+=current->status.empty()?L"就绪":current->status;
+    }else status=L"就绪";
+    if(ProgressText().Text()!=H(status)){ProgressText().Text(H(status));ToolTipService::SetToolTip(ProgressText(),box_value(H(status)));}
+}
 void MainWindow::SetProgress(std::wstring const& s,double v){
+    if(!control)globalStatus=s;
     ProgressText().Text(H(s));
     ToolTipService::SetToolTip(ProgressText(),box_value(H(s)));
     const bool active=bool(control),determinate=active&&v>=0,spinning=active&&!determinate;
@@ -239,7 +328,7 @@ void MainWindow::SetProgress(std::wstring const& s,double v){
     const bool cancellable=active&&control->CanCancel();
     CancelButton().Visibility(ToVisibility(cancellable));CancelButton().IsEnabled(cancellable);
 }
-void MainWindow::FinishProgress(){control.reset();SetProgress(L"就绪",0);Progress().Value(0);ProgressPercent().Text(L"");ToolTipService::SetToolTip(ProgressText(),nullptr);RefreshState();}
+void MainWindow::FinishProgress(){control.reset();globalStatus.clear();StatusSpinner().IsActive(false);StatusSpinner().Visibility(Visibility::Collapsed);Progress().Visibility(Visibility::Collapsed);Progress().Value(0);ProgressPercent().Visibility(Visibility::Collapsed);ProgressPercent().Text(L"");CancelButton().Visibility(Visibility::Collapsed);RefreshState();}
 gas::updates::Progress MainWindow::Reporter(std::shared_ptr<gas::updates::DownloadControl> const& c){
     auto queue=DispatcherQueue();auto weak=get_weak();return [queue,weak,c](std::wstring const& s,double v){queue.TryEnqueue([weak,c,s,v]{if(auto self=weak.get();self&&!self->closing&&self->control==c)self->SetProgress(s,v);});};
 }

@@ -98,8 +98,7 @@ namespace winrt::GameLauncher::implementation {
             auto const& accounts = m_core.Accounts();
 
             CurrentUidText().Text(m_currentState.uid.empty() ? L"UID —" : H(L"UID " + m_currentState.uid));
-            CredentialStateText().Text(L"");
-            CredentialStateText().Visibility(Visibility::Collapsed);
+            credentialStatus.clear();
 
             switch (m_currentState.matchKind)
             {
@@ -111,22 +110,19 @@ namespace winrt::GameLauncher::implementation {
             case gas::CurrentMatchKind::UniqueUidCredentialChanged:
                 if (m_currentState.accountIndex >= 0)
                     CurrentAccountText().Text(H(accounts[static_cast<size_t>(m_currentState.accountIndex)].name));
-                CredentialStateText().Text(running
+                credentialStatus=running
                     ? L"登录信息已变化，游戏退出后将自动同步"
-                    : L"登录信息已变化，正在等待自动同步");
-                CredentialStateText().Visibility(Visibility::Visible);
+                    : L"登录信息已变化，正在等待自动同步";
                 break;
 
             case gas::CurrentMatchKind::AmbiguousUid:
                 CurrentAccountText().Text(L"UID 已保存（存在多条记录）");
-                CredentialStateText().Text(L"无法自动判断对应记录，请在更多操作中手动处理");
-                CredentialStateText().Visibility(Visibility::Visible);
+                credentialStatus=L"无法自动判断对应记录，请在更多操作中手动处理";
                 break;
 
             case gas::CurrentMatchKind::Inconsistent:
                 CurrentAccountText().Text(L"登录状态正在变化…");
-                CredentialStateText().Text(L"UID 与登录凭据暂时不一致，程序不会自动写入");
-                CredentialStateText().Visibility(Visibility::Visible);
+                credentialStatus=L"UID 与登录凭据暂时不一致，程序不会自动写入";
                 break;
 
             default:
@@ -754,7 +750,7 @@ void MainWindow::RefreshAccountLayout(){
     for(auto const& item:{AccountRefreshItem(),UpdateMenuItem(),RenameMenuItem(),DeleteMenuItem(),RestoreMenuItem()})item.Visibility(show?Visibility::Visible:Visibility::Collapsed);
     AccountMenuSeparator().Visibility(show?Visibility::Visible:Visibility::Collapsed);
     DeleteProfileItem().Visibility(show?Visibility::Collapsed:Visibility::Visible);
-    if(show)RefreshUi(true,false);else CredentialStateText().Visibility(Visibility::Collapsed);
+    if(show)RefreshUi(true,false);RefreshStatusBar();
 }
 bool MainWindow::IsInteractionBlocked() const{
     if(!m_initialized||closing||installing||dialogOpen||m_operationBusy||m_settlementRunning||m_settlementFailed||m_core.IsGameRunning())return true;
@@ -763,6 +759,7 @@ bool MainWindow::IsInteractionBlocked() const{
 }
 void MainWindow::UpdateButtonStates(){
     if(!m_initialized)return;
+    RefreshStatusBar();
     const bool show=IsGenshin(current),allowed=!IsInteractionBlocked(),selected=m_selectedIndex>=0&&m_selectedIndex<(int)m_core.Accounts().size();
     Navigation().IsEnabled(!installing&&!m_operationBusy);
     if(!show)return;
@@ -791,7 +788,7 @@ void MainWindow::AccountTick(){
         if(IsGenshin(current)&&!m_operationBusy&&!m_settlementRunning&&!dialogOpen)RefreshUi(false,false);
     }catch(...){}
 }
-void MainWindow::SetStatus(std::wstring const& value){if(IsGenshin(current)){current->status=value;StatusText().Text(H(value));}}
+void MainWindow::SetStatus(std::wstring const& value){if(IsGenshin(current)){current->status=value;RefreshStatusBar();}}
 winrt::Windows::Foundation::IAsyncOperation<bool> MainWindow::LaunchConfiguredGameAsync(){
     if(!IsGenshin(current)||m_core.IsGameRunning()||closing||installing)co_return false;
     current->begin();RefreshState();co_return current->stage!=gas::Stage::Idle;

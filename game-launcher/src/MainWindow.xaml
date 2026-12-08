@@ -233,12 +233,6 @@
                         </StackPanel>
                     </ScrollViewer>
                     <StackPanel Grid.Row="2" Grid.ColumnSpan="2" Spacing="8">
-                        <Grid ColumnSpacing="8">
-                            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                            <TextBlock x:Name="StatusText" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Style="{StaticResource CaptionTextBlockStyle}"/>
-                            <Button Grid.Column="1" Content="查看日志" Click="OnLogsClick"/>
-                        </Grid>
-                        <TextBlock x:Name="CredentialStateText" TextWrapping="Wrap" Style="{StaticResource CaptionTextBlockStyle}" Visibility="Collapsed"/>
                         <Grid ColumnSpacing="8"><Grid.ColumnDefinitions><ColumnDefinition x:Name="SwitchColumn" Width="0"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
                             <Button x:Name="SwitchButton" Content="切换账号" HorizontalAlignment="Stretch" Height="36" Visibility="Collapsed" Click="OnAccountSwitchClick"/>
                             <Button x:Name="StartButton" Grid.Column="1" Content="启动游戏" Style="{StaticResource AccentButtonStyle}" HorizontalAlignment="Stretch" Height="36" Click="OnStartClick"/>
@@ -301,6 +295,7 @@
                     <ColumnDefinition Width="Auto"/>
                     <ColumnDefinition Width="Auto"/>
                     <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="Auto"/>
                 </Grid.ColumnDefinitions>
                 <ProgressRing x:Name="StatusSpinner" Width="14" Height="14" IsActive="False" Visibility="Collapsed" VerticalAlignment="Center"/>
                 <TextBlock x:Name="ProgressText" Grid.Column="1" Text="就绪" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
@@ -309,7 +304,11 @@
                 <Button x:Name="CancelButton" Grid.Column="4" Width="24" Height="24" Padding="0" Background="Transparent" BorderThickness="0" VerticalAlignment="Center" Visibility="Collapsed" AutomationProperties.Name="取消" ToolTipService.ToolTip="取消" Click="OnCancelClick">
                     <FontIcon Glyph="&#xE711;" FontSize="12"/>
                 </Button>
+                <Button x:Name="LogsButton" Grid.Column="5" Height="24" Padding="6,0" Background="Transparent" BorderThickness="0" VerticalAlignment="Center" Visibility="Collapsed" Click="OnLogsClick" AutomationProperties.Name="查看日志" ToolTipService.ToolTip="查看日志"><TextBlock Text="查看日志" FontSize="12"/></Button>
             </Grid>
         </Border>
+        <Canvas Grid.RowSpan="2" IsHitTestVisible="False">
+            <Rectangle x:Name="DropIndicator" Height="2" RadiusX="1" RadiusY="1" Fill="{ThemeResource AccentFillColorDefaultBrush}" Visibility="Collapsed"/>
+        </Canvas>
     </Grid>
 </Window>

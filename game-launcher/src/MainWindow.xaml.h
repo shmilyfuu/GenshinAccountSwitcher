@@ -1,5 +1,6 @@
 #pragma once
 #include "MainWindow.g.h"
+#include <winrt/Microsoft.UI.Xaml.Input.h>
 #include "LauncherCore.h"
 #include "NativeCore.h"
 #include "Session.h"
@@ -111,6 +112,16 @@ private:
     void AddSession(gas::Profile);
     bool Conflict(gas::Session const&)const;
     void RebuildNav();
+    void MoveProfile(std::wstring const&,std::wstring const&,bool);
+    void BeginProfileDrag(std::wstring const&,Microsoft::UI::Xaml::Input::PointerRoutedEventArgs const&);
+    void TrackProfileDrag();
+    void EndProfileDrag();
+    void RefreshStatusBar();
+    Microsoft::UI::Dispatching::DispatcherQueueTimer profileDragTimer{nullptr};
+    std::wstring draggedId,credentialStatus,globalStatus;
+    POINT dragStartScreen{};
+    Windows::Foundation::Point dragStartRoot{};
+    bool profileDragging{};
     void Select(gas::Session*);
     void ShowSettings();
     void RefreshFields();
