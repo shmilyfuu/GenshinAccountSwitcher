@@ -2,13 +2,11 @@
 #include "MainWindow.xaml.h"
 #include "StartupDiagnostics.h"
 
-#include <shellapi.h>
 #include <algorithm>
 #include <cmath>
 #include <fstream>
 #include <iterator>
 
-#pragma comment(lib, "Shell32.lib")
 
 using namespace winrt;
 using namespace Microsoft::UI::Xaml;
@@ -197,21 +195,29 @@ namespace winrt::GameLauncher::implementation
         const auto arguments = L"--parent " + std::to_wstring(GetCurrentProcessId());
         const auto workingDirectory = executable.parent_path().wstring();
 
-        SHELLEXECUTEINFOW info{};
-        info.cbSize = sizeof(info);
-        info.fMask = SEE_MASK_NOCLOSEPROCESS | SEE_MASK_FLAG_NO_UI;
-        info.lpVerb = L"runas";
-        info.lpFile = executable.c_str();
-        info.lpParameters = arguments.c_str();
-        info.lpDirectory = workingDirectory.c_str();
-        info.nShow = SW_HIDE;
-        info.hwnd = WindowHandle();
+        std::wstring command = L"\"" + executable.wstring() + L"\" " + arguments;
+        STARTUPINFOW startup{};
+        startup.cb = sizeof(startup);
+        startup.dwFlags = STARTF_USESHOWWINDOW;
+        startup.wShowWindow = SW_HIDE;
+        PROCESS_INFORMATION process{};
+        gas::diagnostics::TraceStartup("Fps.worker-create.begin");
+        const BOOL created = CreateProcessW(executable.c_str(), command.data(),
+            nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr,
+            workingDirectory.c_str(), &startup, &process);
+        if (!created)
+        {
+            const auto error = GetLastError();
+            m_fpsWorkerLaunchFailed = true;
+            gas::diagnostics::TraceHresult("Fps.worker-create.failed",
+                HRESULT_FROM_WIN32(error), L"CreateProcessW failed");
+            return;
+        }
 
-        m_fpsWorkerLaunchFailed = !ShellExecuteExW(&info) || !info.hProcess;
-        if (!m_fpsWorkerLaunchFailed)
-            m_fpsWorkerProcess = info.hProcess;
-        else if (info.hProcess)
-            CloseHandle(info.hProcess);
+        m_fpsWorkerLaunchFailed = false;
+        CloseHandle(process.hThread);
+        m_fpsWorkerProcess = process.hProcess;
+        gas::diagnostics::TraceStartup("Fps.worker-create.complete");
     }
 
     void MainWindow::RefreshFpsStatus()

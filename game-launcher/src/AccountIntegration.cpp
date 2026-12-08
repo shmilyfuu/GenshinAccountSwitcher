@@ -162,18 +162,18 @@ namespace winrt::GameLauncher::implementation {
         auto const& account = m_core.Accounts().at(static_cast<size_t>(index));
         ListViewItem item;
         item.HorizontalContentAlignment(HorizontalAlignment::Stretch);
-        item.MinHeight(48);
+        item.MinHeight(40);
         item.Padding(Thickness{ 0, 0, 0, 0 });
 
         Border card;
         card.CornerRadius(CornerRadius{ 4, 4, 4, 4 });
         card.BorderThickness(Thickness{ 0 });
-        card.Padding(MakeThickness(16, 0, 16, 0));
+        card.Padding(MakeThickness(12, 0, 12, 0));
         card.Background(MakeBrush(0x00, 0, 0, 0));
 
         Grid row;
-        row.Height(48);
-        row.ColumnSpacing(16);
+        row.Height(40);
+        row.ColumnSpacing(8);
         ColumnDefinition c0; c0.Width(GridLength{ 1, GridUnitType::Star });
         ColumnDefinition c1; c1.Width(GridLength{ 1, GridUnitType::Auto });
         row.ColumnDefinitions().Append(c0);

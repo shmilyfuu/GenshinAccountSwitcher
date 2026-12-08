@@ -18,9 +18,9 @@
                         <Button Content="添加配置" Style="{StaticResource AccentButtonStyle}" HorizontalAlignment="Center" Click="OnAddClick"/>
                     </StackPanel>
                 </Grid>
-                <Grid x:Name="ProfilePage" MaxWidth="580" HorizontalAlignment="Stretch" Padding="16,16,16,12" RowSpacing="12" Visibility="Collapsed">
+                <Grid x:Name="ProfilePage" HorizontalAlignment="Stretch" Padding="0,12,0,10" RowSpacing="10" Visibility="Collapsed">
                     <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-                    <Grid ColumnSpacing="8">
+                    <Grid ColumnSpacing="8" Margin="12,0,12,0">
                         <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                         <TextBlock x:Name="ProfileTitle" Style="{StaticResource TitleTextBlockStyle}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
                         <Button x:Name="ProfileMenu" Grid.Column="1" Width="36" Height="32" Padding="0" AutomationProperties.Name="配置操作">
@@ -45,7 +45,7 @@
                         </Button>
                     </Grid>
                     <ScrollViewer x:Name="ProfileScroll" Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-                        <StackPanel Spacing="8" Padding="0,0,4,0">
+                        <StackPanel Spacing="8" Padding="12,0,12,0">
                     <Grid x:Name="AccountPane" Visibility="Collapsed">
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto"/>
@@ -58,9 +58,9 @@
                         BorderBrush="{ThemeResource ControlStrokeColorDefaultBrush}"
                         BorderThickness="1"
                         CornerRadius="{ThemeResource ControlCornerRadius}"
-                        Padding="16,12"
+                        Padding="12,10"
                         MinHeight="64">
-                    <Grid ColumnSpacing="16" VerticalAlignment="Center">
+                    <Grid ColumnSpacing="8" VerticalAlignment="Center">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*" />
                             <ColumnDefinition Width="Auto" />
@@ -105,7 +105,7 @@
                     <RowDefinition Height="Auto" />
                 </Grid.RowDefinitions>
 
-                <Grid Margin="0,0,0,8">
+                <Grid Margin="0,0,0,4">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*" />
                         <ColumnDefinition Width="Auto" />
@@ -120,12 +120,16 @@
                                VerticalAlignment="Center" />
                 </Grid>
 
-                <ListView x:Name="AccountsList" MaxHeight="160"
+                <ListView x:Name="AccountsList"
                           Grid.Row="1"
                           SelectionMode="Single"
                           IsItemClickEnabled="False"
                           HorizontalContentAlignment="Stretch"
-                          ScrollViewer.VerticalScrollBarVisibility="Auto"
+                          ScrollViewer.VerticalScrollBarVisibility="Disabled"
+                          ScrollViewer.VerticalScrollMode="Disabled"
+                          ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                          ScrollViewer.HorizontalScrollMode="Disabled"
+                          Padding="0"
                           SelectionChanged="OnAccountSelectionChanged" />
             </Grid>
             </Grid>
@@ -268,7 +272,7 @@
 
                         </StackPanel>
                     </ScrollViewer>
-                    <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
+                    <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Right" Margin="12,0,12,0" Spacing="8">
                         <Button x:Name="SwitchButton" Content="切换账号" Height="32" MinWidth="88" Visibility="Collapsed" Click="OnAccountSwitchClick"/>
                         <Button x:Name="StartButton" Content="启动游戏" Style="{StaticResource AccentButtonStyle}" Height="32" MinWidth="112" Click="OnStartClick"/>
                     </StackPanel>
