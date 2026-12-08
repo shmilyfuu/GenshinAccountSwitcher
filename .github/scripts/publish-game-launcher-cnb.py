@@ -173,6 +173,7 @@ def verify(tag, path, expected):
 def upload(release, tag, path, overwrite=False):
     rid = quote(str(release["id"]), safe="")
     expected = sha(path)
+    timeout = max(900, min(3600, int(os.environ.get("CNB_UPLOAD_TIMEOUT", "900"))))
     for attempt in range(1, 4):
         try:
             signed = api("POST", f"/{REPO}/-/releases/{rid}/asset-upload-url", allowed=(201,), operation="asset upload URL",
@@ -190,12 +191,12 @@ def upload(release, tag, path, overwrite=False):
             # CNB-hosted upload endpoints accept Bearer authentication. Never send
             # the access token to a separate presigned object-storage host.
             args = ["curl", "--silent", "--output", os.devnull, "--connect-timeout", "20",
-                    "--max-time", "900", "--request", "PUT", "--upload-file", str(path),
+                    "--max-time", str(timeout), "--request", "PUT", "--upload-file", str(path),
                     "--write-out", "%{http_code} %{size_upload} %{speed_upload} %{time_total}"]
             if parsed_upload.netloc in ("api.cnb.cool", "cnb.cool"):
                 args += ["--header", "Authorization: Bearer " + TOKEN]
             args += ["--url", url]
-            result = subprocess.run(args, capture_output=True, text=True, timeout=910)
+            result = subprocess.run(args, capture_output=True, text=True, timeout=timeout+10)
             fields = result.stdout.strip().split()
             if len(fields) == 4:
                 try:
@@ -315,12 +316,20 @@ def group_record(record, release, root, source_paths=None):
         else:
             verify(destination,path,sha(path))
         result["assets"].append({"name":filename,"digest":archive["digest"],"size":archive["size"]})
+    if grouped and any(n in old for n in NAMES):
+        for original in NAMES:
+            alias=old.get(original)
+            archive=remote[original]
+            if not alias or alias.get("digest")!=archive["digest"] or alias.get("size")!=archive["size"]:
+                raise RuntimeError("Invalid legacy compatibility asset: "+tag)
+            result["assets"].append(alias)
     result["assets"].sort(key=lambda a:a["name"])
     return result
 
 
 def cleanup(releases_by_channel, kept):
     keep_tags={r["tag_name"] for r in kept}
+    compatible_tags={r["tag_name"] for r in kept if set(NAMES).issubset({a["name"] for a in r["assets"]})}
     cutoffs={}
     for pre in (False,True):
         versions=[version_of(r) for r in kept if r["prerelease"] is pre]
@@ -329,7 +338,7 @@ def cleanup(releases_by_channel, kept):
     # Discover legacy releases even if a previous run already updated the manifest.
     for legacy in list(releases()):
         tag=legacy.get("tag_name","")
-        if not re.fullmatch(r"game-launcher-v\d+\.\d+\.\d+(?:-test\.\d+)?",tag):
+        if not re.fullmatch(r"game-launcher-v\d+\.\d+\.\d+(?:-test\.\d+)?",tag) or tag in compatible_tags:
             continue
         record={"tag_name":tag,"draft":False,"prerelease":"-test." in tag}
         version=version_of(record)
@@ -406,6 +415,8 @@ def main():
             known={a["name"]:a["digest"] for a in previous["assets"]}
             if any(known.get(grouped_name(VERSION_TAG,n) if previous.get("download_tag") in (PROJECT,PROJECT+"-test") else n)!="sha256:"+expected[n] for n in NAMES):
                 raise RuntimeError("Immutable launcher release changed")
+        if previous and previous.get("download_tag"):
+            record=previous
         all_entries=[e for e in entries if e["tag_name"]!=VERSION_TAG]+[record]
         selected=keep_recent(all_entries)
         kept=[]

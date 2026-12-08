@@ -1,0 +1,37 @@
+name: Restore CNB launcher upgrade compatibility
+on:
+  push:
+    branches: [feature/unified-game-manager]
+    paths:
+      - '.github/workflows/restore-launcher-cnb-compatibility.yml'
+      - '.github/scripts/restore-launcher-cnb-compatibility.py'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  compatibility:
+    runs-on: ubuntu-latest
+    timeout-minutes: 190
+    concurrency:
+      group: cnb-game-launcher-publish
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: GameLauncher-Windows-x64
+          path: release
+          github-token: ${{ github.token }}
+          run-id: '48094902862'
+      - name: Publish legacy-compatible upgrade entry
+        env:
+          CNB_TOKEN: ${{ secrets.CNB_TOKEN }}
+          CNB_REPO: ${{ vars.CNB_REPO }}
+          CNB_BRANCH: ${{ vars.CNB_BRANCH }}
+          VERSION: v1.0.0-test.1
+          CNB_UPLOAD_TIMEOUT: '3600'
+        run: |
+          python3 -m pip install requests
+          python3 .github/scripts/test-publish-game-launcher-cnb.py
+          (cd release && sha256sum -c GameLauncher-Windows-x64.zip.sha256)
+          python3 .github/scripts/restore-launcher-cnb-compatibility.py

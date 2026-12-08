@@ -71,5 +71,26 @@ class PublisherTests(unittest.TestCase):
         self.assertEqual(publisher.grouped_name("game-launcher-v0.3.9-test.10","GameLauncher-Windows-x64.zip"),"GameLauncher-v0.3.9-test.10-Windows-x64.zip")
 
 
+    def test_legacy_bridge_record(self):
+        bridge_spec = importlib.util.spec_from_file_location("bridge", Path(__file__).with_name("restore-launcher-cnb-compatibility.py"))
+        bridge = importlib.util.module_from_spec(bridge_spec)
+        bridge_spec.loader.exec_module(bridge)
+        remote = {name: {"name": name, "digest": "sha256:" + str(i)*64, "size": i+1}
+                  for i, name in enumerate(publisher.NAMES)}
+        record = {"tag_name": bridge.TAG, "download_tag": bridge.CHANNEL, "prerelease": True, "draft": False,
+                  "assets": [{**asset, "name": publisher.grouped_name(bridge.TAG, name)}
+                             for name, asset in remote.items()]}
+        merged = bridge.compatible_record(record, remote)
+        self.assertEqual(len(merged["assets"]), 4)
+        self.assertEqual(bridge.compatible_record(merged, remote), merged)
+        for name in publisher.NAMES:
+            self.assertIn(remote[name], merged["assets"])
+        with patch.object(publisher, "archived_assets", return_value=remote), \
+             patch.object(publisher, "release_detail", return_value={"assets": []}), \
+             patch.object(publisher, "public_download", side_effect=RuntimeError("stop")):
+            # Retention uses the same unique tag for the two client formats.
+            self.assertEqual(publisher.keep_recent([merged]), [merged])
+
+
 if __name__ == "__main__":
     unittest.main()
