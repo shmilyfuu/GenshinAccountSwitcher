@@ -117,7 +117,7 @@ namespace winrt::GameLauncher::implementation
     {
         m_syncingFpsControls = true;
         FpsToggle().IsOn(m_fpsEnabled);
-        FpsToggleStateText().Text(m_fpsEnabled ? L"已启用" : L"已关闭");
+        FpsToggleStateText().Text(winrt::hstring(L"目标帧率 "+std::to_wstring(m_fpsTarget)+L" FPS"));
         FpsNumber().Value(static_cast<double>(m_fpsTarget));
         FpsSlider().Value(static_cast<double>(m_fpsTarget));
         FpsNumber().IsEnabled(m_componentsChecked && m_fpsEnabled && m_fpsComponentInstalled && !m_operationBusy);

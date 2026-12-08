@@ -241,7 +241,7 @@ void MainWindow::RebuildNav(){
     }
 }
 void MainWindow::Select(gas::Session* s){
-    if(current!=s)profileTab=IsGenshin(s)?ProfileTab::Account:ProfileTab::Launch;
+    if(current!=s)ResetProfileSections();
     current=s;syncing=true;
     EmptyPage().Visibility(ToVisibility(!s));ProfilePage().Visibility(ToVisibility(s!=nullptr));SettingsPage().Visibility(Visibility::Collapsed);
     if(s){
@@ -252,28 +252,26 @@ void MainWindow::Select(gas::Session* s){
     syncing=false;StorePrefs();RefreshAccountLayout();RefreshState();
 }
 void MainWindow::ShowSettings(){current=nullptr;RefreshAccountLayout();EmptyPage().Visibility(Visibility::Collapsed);ProfilePage().Visibility(Visibility::Collapsed);SettingsPage().Visibility(Visibility::Visible);RefreshStatusBar();}
-void MainWindow::OnProfileTabClick(IInspectable const& sender,RoutedEventArgs const&){
+void MainWindow::ResetProfileSections(){
+    LaunchDetails().Visibility(Visibility::Collapsed);LaunchChevron().Glyph(L"\uE70D");
+    ShadeDetails().Visibility(Visibility::Collapsed);ShadeChevron().Glyph(L"\uE70D");
+    FpsDetails().Visibility(Visibility::Collapsed);FpsChevron().Glyph(L"\uE70D");
+    ProfileScroll().ChangeView(nullptr,box_value(0.0).as<Windows::Foundation::IReference<double>>(),nullptr,true);
+}
+void MainWindow::OnProfileSectionClick(IInspectable const& sender,RoutedEventArgs const&){
     if(!current||syncing||closing||installing||dialogOpen||m_operationBusy)return;
     SaveArguments();
     const auto tag=unbox_value_or<hstring>(sender.as<Button>().Tag(),hstring{});
-    ShowProfileTab(tag==L"account"?ProfileTab::Account:tag==L"shade"?ProfileTab::Shade:tag==L"fps"?ProfileTab::Fps:ProfileTab::Launch);
-}
-void MainWindow::ShowProfileTab(ProfileTab tab){
-    const bool genshin=IsGenshin(current);
-    if(!genshin&&(tab==ProfileTab::Account||tab==ProfileTab::Fps))tab=ProfileTab::Launch;
-    profileTab=tab;
-    AccountPane().Visibility(ToVisibility(current&&genshin&&tab==ProfileTab::Account));
-    GameSettingsScroll().Visibility(ToVisibility(current&&tab==ProfileTab::Launch));
-    ShadeScroll().Visibility(ToVisibility(current&&tab==ProfileTab::Shade));
-    FpsScroll().Visibility(ToVisibility(current&&genshin&&tab==ProfileTab::Fps));
-    AccountTabLine().Opacity(tab==ProfileTab::Account?1.0:0.0);
-    LaunchTabLine().Opacity(tab==ProfileTab::Launch?1.0:0.0);
-    ShadeTabLine().Opacity(tab==ProfileTab::Shade?1.0:0.0);
-    FpsTabLine().Opacity(tab==ProfileTab::Fps?1.0:0.0);
+    if(tag==L"Fps"&&!IsGenshin(current))return;
+    auto panel=tag==L"Launch"?LaunchDetails():tag==L"Shade"?ShadeDetails():FpsDetails();
+    auto arrow=tag==L"Launch"?LaunchChevron():tag==L"Shade"?ShadeChevron():FpsChevron();
+    bool expand=panel.Visibility()!=Visibility::Visible;
+    panel.Visibility(ToVisibility(expand));arrow.Glyph(expand?L"\uE70E":L"\uE70D");
 }
 void MainWindow::RefreshFields(){
     if(!current)return;bool before=syncing;syncing=true;auto const& p=current->profile;
     ProfileTitle().Text(H(p.name));GamePath().Text(H(p.game));LaunchPath().Text(H(p.launch));Arguments().Text(H(p.args));
+    LaunchSummary().Text(p.game.empty()?L"请选择游戏程序":H(fs::path(p.game).filename().wstring()));
     InjectorPath().Text(H(gas::Injector(root,p).wstring()));ShadeEnabled().IsOn(p.shade);AutoWait().IsOn(p.autoWait);
     auto dir=gas::Injector(root,p).parent_path();auto ver=shade::version(dir);
     ShadeVersion().Text(H(shade::missing(dir).empty()?(p.injector.empty()?L"本地框架 · ReShade ":L"外部框架 · ReShade ")+ver:L"框架未安装或文件缺失"));
