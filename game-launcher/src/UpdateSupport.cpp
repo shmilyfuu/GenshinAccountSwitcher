@@ -1,5 +1,6 @@
 #include "pch.h"
 #include "UpdateSupport.h"
+#include "WindowIcon.h"
 #include "LauncherCore.h"
 #include <winhttp.h>
 #include <wincrypt.h>
@@ -45,7 +46,7 @@ namespace gas::updates
             return Version{std::stoul(m[1]),std::stoul(m[2]),std::stoul(m[3]),m[4].matched?0:1,m[5].matched?std::stoul(m[5]):0};
         }
 
-        bool TestTag(std::wstring const& tag){ return tag.find(L"-test.")!=std::wstring::npos; }
+        bool TestTag(std::wstring const& tag){ auto v=ParseVersion(tag);return v&&std::get<3>(*v)==0; }
         std::wstring W(winrt::hstring const& h){return h.c_str();}
         std::wstring StringField(JsonObject const& object, wchar_t const* key)
         {
@@ -103,14 +104,18 @@ namespace gas::updates
             if(kind==Kind::Fps)return L"fps-worker.zip";
             return L"GameLauncher-Windows-x64.zip";
         }
-        std::wstring GitCodeAsset(std::wstring const& releaseTag,std::wstring const& name)
+        std::wstring MirrorBase()
         {
-            return L"https://gitcode.com/Ethanshmily/software-releases/releases/download/"+releaseTag+L"/"+name;
+            return L"https://cnb.cool/ethanshmily/github-mirror/-/releases/download/";
         }
-        bool AllowedAsset(std::wstring const& url,bool mirror)
+        std::wstring MirrorAsset(std::wstring const& releaseTag,std::wstring const& name)
         {
-            return mirror?url.starts_with(L"https://gitcode.com/Ethanshmily/software-releases/releases/download/"):
-                url.starts_with(L"https://github.com/");
+            return MirrorBase()+releaseTag+L"/"+name;
+        }
+        bool AllowedAsset(std::wstring const& url,UpdateSource source)
+        {
+            return source==UpdateSource::GitHub?url.starts_with(L"https://github.com/"):
+                url.starts_with(MirrorBase());
         }
 
         void ReadUrl(std::wstring const& url,size_t limit,ULONGLONG timeout,
@@ -196,27 +201,40 @@ namespace gas::updates
             return value;
         }
 
-        std::optional<Package> FromRelease(JsonObject const& release,Kind kind,bool mirror,bool allowTest,
+        std::optional<Package> FromRelease(JsonObject const& release,Kind kind,UpdateSource source,bool allowTest,
                                            std::wstring const& exact,DownloadControl* control)
         {
             if(control)control->Check();
+            const bool mirror=source!=UpdateSource::GitHub;
             const auto remoteTag=StringField(release,L"tag_name");
             auto tag=ComponentTag(kind,remoteTag,mirror);
             if(!ParseVersion(tag)||BoolField(release,L"draft")||StringField(release,L"release_status")==L"draft"||(!exact.empty()&&tag!=exact))
                 return {};
             if(kind!=Kind::Shade&&!allowTest&&(TestTag(tag)||BoolField(release,L"prerelease")||StringField(release,L"release_status")==L"pre"))return {};
-            if(kind==Kind::Shade&&TestTag(tag))return {};
             auto name=Name(kind,tag);
+            auto downloadTag=remoteTag;
+            if(mirror)
+            {
+                auto grouped=StringField(release,L"download_tag");
+                if(!grouped.empty())
+                {
+                    if(kind!=Kind::Manager)return {};
+                    auto expected=tag.find(L"-test.")!=std::wstring::npos?L"game-launcher-test":L"game-launcher";
+                    if(grouped!=expected&&grouped!=L"game-launcher")return {};
+                    downloadTag=grouped;
+                    name=L"GameLauncher-"+tag+L"-Windows-x64.zip";
+                }
+            }
             auto assets=ArrayField(release,L"assets");
-            Package p{kind,tag,name,L"",L"",L"",mirror};
+            Package p{kind,tag,name,L"",L"",L"",source};
             for(auto const& item:assets)
             {
                 auto a=item.GetObject();
                 const auto n=StringField(a,L"name");
                 if(n!=name&&n!=name+L".sha256")continue;
-                auto url=mirror?GitCodeAsset(remoteTag,n):StringField(a,L"browser_download_url");
+                auto url=mirror?MirrorAsset(downloadTag,n):StringField(a,L"browser_download_url");
                 if(url.empty()&&!mirror)url=StringField(a,L"browserDownloadUrl");
-                if(!AllowedAsset(url,mirror))continue;
+                if(!AllowedAsset(url,source))continue;
                 if(n==name)
                 {
                     p.url=url;
@@ -229,24 +247,17 @@ namespace gas::updates
             return p;
         }
 
-        std::optional<Package> Source(Kind kind,bool mirror,std::wstring const& exact,bool allowTest,DownloadControl* control=nullptr)
+        std::optional<Package> Source(Kind kind,UpdateSource source,std::wstring const& exact,bool allowTest,DownloadControl* control=nullptr)
         {
+            const bool mirror=source!=UpdateSource::GitHub;
             std::vector<std::pair<Version,JsonObject>> ordered;
             auto base=Api(kind)+L"/releases";
             if(mirror)
             {
-                if(!exact.empty())
-                {
-                    if(!ParseVersion(exact)|| (kind==Kind::Shade&&TestTag(exact)) ||
-                        (kind!=Kind::Shade&&!allowTest&&TestTag(exact)))
-                        throw std::runtime_error("invalid-release-tag");
-                    auto name=Name(kind,exact);
-                    auto remote=ReleaseTag(kind,exact,true);
-                    return Package{kind,exact,name,GitCodeAsset(remote,name),
-                        GitCodeAsset(remote,name+L".sha256"),L"",true};
-                }
+                if(!exact.empty()&&(!ParseVersion(exact)||(kind!=Kind::Shade&&!allowTest&&TestTag(exact))))
+                    throw std::runtime_error("invalid-release-tag");
                 auto project=kind==Kind::Shade?std::wstring(L"openhoyoshade"):std::wstring(L"game-launcher");
-                auto url=GitCodeAsset(L"manifests",project+L".json");
+                auto url=MirrorAsset(L"manifests",project+L".json");
                 JsonObject manifest;
                 try
                 {
@@ -290,7 +301,7 @@ namespace gas::updates
                     if(!ParseVersion(exact))throw std::runtime_error("invalid-release-tag");
                     auto value=JsonValue::Parse(winrt::to_hstring(Text(base+L"/tags/"+ReleaseTag(kind,exact,false),4*1024*1024,control)));
                     if(value.ValueType()!=JsonValueType::Object)return {};
-                    return FromRelease(value.GetObject(),kind,false,allowTest,exact,control);
+                    return FromRelease(value.GetObject(),kind,source,allowTest,exact,control);
                 }
                 auto array=JsonArray::Parse(winrt::to_hstring(Text(base+L"?per_page=100",4*1024*1024,control)));
                 for(auto const& item:array)
@@ -301,7 +312,7 @@ namespace gas::updates
             }
             std::sort(ordered.begin(),ordered.end(),[](auto const& a,auto const& b){return a.first>b.first;});
             for(auto const& [v,r]:ordered)
-                if(auto p=FromRelease(r,kind,mirror,allowTest,{},control))
+                if(auto p=FromRelease(r,kind,source,allowTest,exact,control))
                 {
                     if(mirror&&p->digest.empty())throw std::runtime_error("版本清单缺少 SHA-256");
                     return p;
@@ -309,10 +320,10 @@ namespace gas::updates
             return {};
         }
 
-        std::wstring Platform(bool mirror){return mirror?L"GitCode":L"GitHub";}
+        std::wstring Platform(UpdateSource source){return source==UpdateSource::CNB?L"CNB":L"GitHub";}
         void DownloadOne(Package const& p,fs::path const& archive,Progress const& progress,std::wstring const& requiredHash,DownloadControl* control)
         {
-            progress(L"正在获取校验文件 · "+Platform(p.mirror),-1);
+            progress(L"正在获取校验文件 · "+Platform(p.source),-1);
             std::wstring expected;
             try { expected=p.digest.empty()?Checksum(p.checksumUrl,control):p.digest; }
             catch(DownloadCancelled const&){throw;}
@@ -320,14 +331,14 @@ namespace gas::updates
             if(!HashValid(expected))throw std::runtime_error("checksum-format");
             if((!p.digest.empty()&&p.digest!=expected)||(!requiredHash.empty()&&requiredHash!=expected))
                 throw std::runtime_error("checksum-source-mismatch");
-            progress(L"正在下载 "+p.name+L" · "+Platform(p.mirror),0);
+            progress(L"正在下载 "+p.name+L" · "+Platform(p.source),0);
             {
                 std::ofstream output(archive,std::ios::binary|std::ios::trunc);
                 if(!output)throw std::runtime_error("download-open");
                 try { ReadUrl(p.url,512ull*1024*1024,600000,[&](char const* bytes,DWORD count){
                     output.write(bytes,count);
                     if(!output)throw std::runtime_error("download-write");
-                },progress,L"正在下载 · "+Platform(p.mirror),control); }
+                },progress,L"正在下载 · "+Platform(p.source),control); }
                 catch(DownloadCancelled const&){throw;}
                 catch(...){throw std::runtime_error("发行包下载失败："+Failure());}
                 output.flush();
@@ -398,52 +409,50 @@ namespace gas::updates
                    first.starts_with(L".component-"))throw std::runtime_error("update-protected-path");
                 files.push_back(rel);
             }
-            for(auto name:{L"GameLauncher.exe",L"resources.pri"})
+            for(auto name:{L"GameLauncher.exe",L"app/GameLauncher.exe",L"app/resources.pri"})
                 if(!fs::is_regular_file(dir/name))throw std::runtime_error("update-package-layout");
+            for(auto const& rel:files)
+                if(rel!=L"GameLauncher.exe"&&rel!=L"resources.pri"&&Lower(rel.begin()->wstring())!=L"app")
+                    throw std::runtime_error("update-package-layout");
+            if(fs::exists(dir/L"resources.pri")&&(!fs::is_regular_file(dir/L"resources.pri")||Sha256(dir/L"resources.pri")!=Sha256(dir/L"app"/L"resources.pri")))throw std::runtime_error("update-package-layout");
             return files;
         }
 
-        // Apply only verified package files. The user directories are never included in this transaction.
         void ApplyFiles(fs::path const& stage,fs::path const& root,Progress const& progress)
         {
             auto extracted=stage/L"extracted";
             auto backup=stage/L"backup";
-            auto files=PackageFiles(extracted);
-            std::vector<std::pair<fs::path,fs::path>> replaced;
-            std::vector<fs::path> added;
-            replaced.reserve(files.size());added.reserve(files.size());
+            PackageFiles(extracted);
+            const auto app=root/L"app", entry=root/L"GameLauncher.exe";
+            const auto newApp=extracted/L"app", newEntry=extracted/L"GameLauncher.exe";
+            const auto oldApp=backup/L"app", oldEntry=backup/L"GameLauncher.exe";
+            RejectReparsePath(app);RejectReparsePath(entry);RejectReparsePath(backup);
+            if(!fs::is_directory(app)||!fs::is_regular_file(entry)||fs::exists(backup))
+                throw std::runtime_error("update-target");
+            fs::create_directory(backup);
+            bool appBacked=false,entryBacked=false,appInstalled=false,entryInstalled=false;
             try
             {
-                size_t done=0;
-                for(auto const& rel:files)
-                {
-                    if(GameRunning(root))throw std::runtime_error("update-game-running");
-                    auto dst=root/rel;
-                    RejectReparsePath(dst);
-                    if(fs::exists(dst))
-                    {
-                        if(!fs::is_regular_file(dst))throw std::runtime_error("update-target");
-                        auto old=backup/rel;fs::create_directories(old.parent_path());
-                        replaced.emplace_back(dst,old);
-                        fs::rename(dst,old);
-                    }
-                    else added.push_back(dst);
-                    fs::create_directories(dst.parent_path());
-                    fs::copy_file(extracted/rel,dst);
-                    progress(L"正在安装程序文件 · "+std::to_wstring(++done)+L" / "+std::to_wstring(files.size()),
-                             double(done)/double(files.size()));
-                }
+                if(GameRunning(root))throw std::runtime_error("update-game-running");
+                progress(L"正在备份程序文件…",0.1);
+                fs::rename(entry,oldEntry);entryBacked=true;
+                fs::rename(app,oldApp);appBacked=true;
+                if(GameRunning(root))throw std::runtime_error("update-game-running");
+                progress(L"正在安装程序文件…",0.5);
+                fs::rename(newApp,app);appInstalled=true;
+                fs::rename(newEntry,entry);entryInstalled=true;
+                progress(L"程序文件安装完成",1);
             }
             catch(...)
             {
-                bool failed=false;std::error_code ec;
-                for(auto const& p:added){fs::remove(p,ec);if(ec)failed=true;}
-                for(auto i=replaced.rbegin();i!=replaced.rend();++i)
-                {
-                    if(!fs::exists(i->second,ec)){if(ec)failed=true;continue;}
-                    fs::remove(i->first,ec);if(ec){failed=true;continue;}
-                    fs::rename(i->second,i->first,ec);if(ec)failed=true;
-                }
+                bool failed=false;
+                auto restore=[&](fs::path const& from,fs::path const& to){
+                    std::error_code ec;fs::rename(from,to,ec);if(ec)failed=true;
+                };
+                if(entryInstalled)restore(entry,newEntry);
+                if(appInstalled)restore(app,newApp);
+                if(appBacked)restore(oldApp,app);
+                if(entryBacked)restore(oldEntry,entry);
                 if(failed)throw std::runtime_error("update-rollback-failed");
                 throw;
             }
@@ -457,14 +466,18 @@ namespace gas::updates
         return *a<*b?-1:*a>*b?1:0;
     }
 
-    std::optional<Package> FindPackage(Kind kind,std::wstring const& exactTag,bool allowTest,Progress const& progress,bool preferGitCode,DownloadControl* control)
+    std::optional<Package> FindPackage(Kind kind,std::wstring const& exactTag,bool allowTest,Progress const& progress,UpdateSource source,DownloadControl* control)
     {
         if(control)control->Check();
-        const auto platform=Platform(preferGitCode);
+        if(kind==Kind::Manager)throw std::runtime_error("unified-test-package-update");
+        // CNB currently mirrors the manager; OpenHoYoShade uses its upstream release.
+        if(kind!=Kind::Manager&&source==UpdateSource::CNB)source=UpdateSource::GitHub;
+        const auto platform=Platform(source);
         if(progress)progress(L"正在检查 "+KindName(kind)+L" · "+platform,-1);
         try
         {
-            if(auto p=Source(kind,preferGitCode,exactTag,allowTest,control))return p;
+            if(auto p=Source(kind,source,exactTag,allowTest,control))return p;
+            if(kind==Kind::Manager&&exactTag.empty())return {};
             throw std::runtime_error("没有完整的可下载发行包");
         }
         catch(DownloadCancelled const&){throw;}
@@ -520,7 +533,7 @@ namespace gas::updates
             std::error_code ec;
             fs::remove(archive,ec);
             if(control)control->Check();
-            throw std::runtime_error(winrt::to_string(winrt::hstring(Platform(package.mirror)))+": "+error);
+            throw std::runtime_error(winrt::to_string(winrt::hstring(Platform(package.source)))+": "+error);
         }
     }
 
@@ -561,6 +574,57 @@ namespace gas::updates
             fs::remove(marker,ec);if(!ec)fs::remove(stage,ec);
         }
         catch(...){}
+    }
+
+    void CleanupLegacyFiles(fs::path const& root) noexcept
+    {
+        try
+        {
+            const auto app=root/L"app";
+            RejectReparsePath(app);
+            if(fs::path(ModulePath()).parent_path()!=app||!fs::is_regular_file(app/L"GameLauncher.exe"))return;
+            const auto index=app/L"legacy-files.json";
+            RejectReparsePath(index);
+            if(!fs::is_regular_file(index)||fs::file_size(index)>1024*1024)return;
+            std::ifstream stream(index,std::ios::binary);
+            std::string json((std::istreambuf_iterator<char>(stream)),std::istreambuf_iterator<char>());
+            auto entries=JsonArray::Parse(winrt::to_hstring(json));
+            std::vector<fs::path> directories;
+            for(auto const& value:entries)
+            {
+                try
+                {
+                    auto entry=value.GetObject();
+                    fs::path rel(StringField(entry,L"path"));
+                    auto hash=Lower(StringField(entry,L"sha256"));
+                    if(rel.empty()||rel.has_root_path()||!HashValid(hash))continue;
+                    bool safe=true;
+                    for(auto const& part:rel)
+                        if(part==L"."||part==L".."||part.empty()||part.wstring().find(L':')!=std::wstring::npos)safe=false;
+                    if(!safe)continue;
+                    auto first=Lower(rel.begin()->wstring());
+                    if(first==L"app"||first==L"data"||first==L"openhoyoshade"||first==L"components"||
+                       first==L"gamelauncher.exe"||first.starts_with(L".app-update-")||first.starts_with(L".component-"))continue;
+                    auto target=root/rel;
+                    RejectReparsePath(target);
+                    if(fs::is_regular_file(target)&&Sha256(target)==hash)fs::remove(target);
+                    for(auto parent=target.parent_path();parent!=root&&!parent.empty();parent=parent.parent_path())
+                        directories.push_back(parent);
+                }catch(...){}
+            }
+            // Legacy resource index may be a verified duplicate from the migration package.
+            try
+            {
+                auto legacy=root/L"resources.pri",deployed=app/L"resources.pri";
+                RejectReparsePath(legacy);RejectReparsePath(deployed);
+                if(fs::is_regular_file(legacy)&&fs::is_regular_file(deployed)&&Sha256(legacy)==Sha256(deployed))fs::remove(legacy);
+            }catch(...){}
+            std::sort(directories.begin(),directories.end(),[](auto const& a,auto const& b){return a.native().size()>b.native().size();});
+            for(auto const& dir:directories)
+            {
+                try{RejectReparsePath(dir);if(fs::is_directory(dir)&&fs::is_empty(dir))fs::remove(dir);}catch(...){}
+            }
+        }catch(...){}
     }
 
     void CleanupFinishedUpdates(fs::path const& root) noexcept
@@ -635,13 +699,12 @@ namespace gas::updates
             if(GameRunning(root))throw std::runtime_error("update-game-running");
             progress(L"正在准备安装程序…",-1);
             auto runner=stage/L"runner";fs::create_directory(runner);
-            for(auto const& entry:fs::directory_iterator(root))
-            {
-                if(!entry.is_regular_file())continue;
-                auto name=Lower(entry.path().filename().wstring()),ext=Lower(entry.path().extension().wstring());
-                if(name==L"gamelauncher.exe"||ext==L".dll"||ext==L".pri"||ext==L".winmd")
-                {RejectReparsePath(entry.path());fs::copy_file(entry.path(),runner/entry.path().filename());}
-            }
+            auto runtime=fs::path(ModulePath()).parent_path();
+            if(runtime!=root/L"app")throw std::runtime_error("update-runtime-layout");
+            RejectReparsePath(runtime);
+            for(auto const& entry:fs::recursive_directory_iterator(runtime))
+                RejectReparsePath(entry.path());
+            fs::copy(runtime,runner,fs::copy_options::recursive);
             Launch(runner/L"GameLauncher.exe",L"--apply-update "+std::to_wstring(GetCurrentProcessId())+L" "+std::to_wstring(fpsPid));
             return true;
         }
@@ -693,9 +756,11 @@ namespace gas::updates
         bar.IsIndeterminate(false);
         if(success)
         {
-            bar.Value(100);status.Text(L"安装完成，正在重新启动…");
+            bar.Value(100);status.Text(L"安装完成，即将重新启动…");
+            co_await winrt::resume_after(std::chrono::seconds(2));
+            co_await ui;
             try{Launch(root/L"GameLauncher.exe",{});}
-            catch(...){status.Text(L"安装完成，请手动启动游戏启动管理器器。");close.IsEnabled(true);co_return;}
+            catch(...){status.Text(L"安装完成，请手动启动游戏启动管理器。");close.IsEnabled(true);co_return;}
             close.IsEnabled(true);
             winrt::Microsoft::UI::Xaml::Application::Current().Exit();
         }
@@ -715,7 +780,7 @@ namespace gas::updates
         auto panel=winrt::Microsoft::UI::Xaml::Markup::XamlReader::Load(LR"XAML(
 <Border xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        
+        RequestedTheme="Dark"
         Background="{ThemeResource ApplicationPageBackgroundThemeBrush}"
         Padding="24">
     <Grid RowSpacing="16">
@@ -724,14 +789,14 @@ namespace gas::updates
             <RowDefinition Height="*"/>
             <RowDefinition Height="Auto"/>
         </Grid.RowDefinitions>
-        <TextBlock Text="正在安装更新" Style="{StaticResource TitleTextBlockStyle}" FontSize="24"/>
+        <TextBlock Text="正在安装更新" Style="{StaticResource TitleTextBlockStyle}"/>
         <StackPanel Grid.Row="1" Spacing="12" VerticalAlignment="Top">
             <TextBlock x:Name="UpdateStatus" Text="正在等待程序退出…"
                        Style="{StaticResource BodyTextBlockStyle}" TextWrapping="Wrap"/>
             <ProgressBar x:Name="UpdateProgress" Minimum="0" Maximum="100" IsIndeterminate="True"/>
         </StackPanel>
         <Button x:Name="UpdateClose" Grid.Row="2" Content="关闭" MinWidth="88"
-                HorizontalAlignment="Right" IsEnabled="False"/>
+                HorizontalAlignment="Right" IsEnabled="False" Style="{StaticResource AccentButtonStyle}"/>
     </Grid>
 </Border>
 )XAML").as<Border>();
@@ -753,10 +818,17 @@ namespace gas::updates
             RECT rect{0,0,MulDiv(460,dpi,96),MulDiv(220,dpi,96)};
             AdjustWindowRectExForDpi(&rect,static_cast<DWORD>(style),FALSE,
                                     static_cast<DWORD>(GetWindowLongPtrW(hwnd,GWL_EXSTYLE)),dpi);
-            SetWindowPos(hwnd,nullptr,0,0,rect.right-rect.left,rect.bottom-rect.top,
-                         SWP_NOMOVE|SWP_NOZORDER|SWP_FRAMECHANGED);
+            MONITORINFO mi{sizeof(mi)};
+            POINT cursor{};GetCursorPos(&cursor);
+            auto monitor=MonitorFromPoint(cursor,MONITOR_DEFAULTTONEAREST);
+            const int width=rect.right-rect.left,height=rect.bottom-rect.top;
+            if(GetMonitorInfoW(monitor,&mi)){
+                auto work=mi.rcWork;
+                SetWindowPos(hwnd,nullptr,work.left+(work.right-work.left-width)/2,work.top+(work.bottom-work.top-height)/2,
+                             width,height,SWP_NOZORDER|SWP_FRAMECHANGED);
+            }else SetWindowPos(hwnd,nullptr,0,0,width,height,SWP_NOMOVE|SWP_NOZORDER|SWP_FRAMECHANGED);
         }
-        window.Activate();
+        gas::ShowAppWindow(window);
         ApplyAsync(window,status,bar,close);
     }
 }

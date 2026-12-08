@@ -38,6 +38,8 @@ jobs:
         run: |
           msbuild .\GameLauncherNative.sln /m /p:Configuration=Release /p:Platform=x64 /v:minimal
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          msbuild .\GameLauncherBootstrap.vcxproj /m /p:Configuration=Release /p:Platform=x64 /v:minimal
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Publish headless FPS worker
         shell: pwsh
@@ -79,12 +81,21 @@ jobs:
           $dist = 'game-launcher/src/dist'
           foreach ($n in @('GameLauncher.exe','resources.pri','fps-worker/GenshinFpsWorker.exe','fps-worker/UnlockerStub.dll','components/fps-worker.zip')) { if (!(Test-Path "$dist/$n")) { throw "Missing $n" } }
           Remove-Item "$dist/*.lib","$dist/*.exp" -ErrorAction SilentlyContinue
+          foreach ($n in @('Microsoft.UI.Xaml.dll','Microsoft.WindowsAppRuntime.dll')) { if (!(Test-Path "$dist/$n")) { throw "Missing runtime: $n" } }
+          $layout = 'game-launcher/src/package'
+          New-Item "$layout/app" -ItemType Directory -Force | Out-Null
+          Get-ChildItem $dist | Where-Object { $_.Name -notin @('fps-worker','components') } | Copy-Item -Destination "$layout/app" -Recurse -Force
+          Copy-Item "$dist/fps-worker" "$layout/fps-worker" -Recurse -Force
+          Copy-Item "$dist/components" "$layout/components" -Recurse -Force
+          Copy-Item 'game-launcher/src/bootstrap/GameLauncher.exe' "$layout/GameLauncher.exe"
+          & ./game-launcher/src/VerifyAppIcon.ps1 -PackageRoot $layout
+          & ./game-launcher/src/VerifyRuntime.ps1 -PackageRoot $layout
           New-Item release -ItemType Directory -Force | Out-Null
-          Compress-Archive -Path "$dist/*" -DestinationPath 'release/GameLauncher-v2.0.0-test.2-Windows-x64.zip' -Force
-          $hash = (Get-FileHash 'release/GameLauncher-v2.0.0-test.2-Windows-x64.zip' -Algorithm SHA256).Hash.ToLowerInvariant()
-          "$hash  GameLauncher-v2.0.0-test.2-Windows-x64.zip" | Set-Content -Encoding ascii 'release/GameLauncher-v2.0.0-test.2-Windows-x64.zip.sha256'
+          Compress-Archive -Path "$layout/*" -DestinationPath 'release/GameLauncher-v2.0.0-test.3-Windows-x64.zip' -Force
+          $hash = (Get-FileHash 'release/GameLauncher-v2.0.0-test.3-Windows-x64.zip' -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$hash  GameLauncher-v2.0.0-test.3-Windows-x64.zip" | Set-Content -Encoding ascii 'release/GameLauncher-v2.0.0-test.3-Windows-x64.zip.sha256'
       - uses: actions/upload-artifact@v4
         with:
-          name: GameLauncher-v2.0.0-test.2-Windows-x64
+          name: GameLauncher-v2.0.0-test.3-Windows-x64
           path: release/*
           if-no-files-found: error

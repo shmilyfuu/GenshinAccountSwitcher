@@ -21,6 +21,8 @@ namespace
         auto lastSeparator = wcsrchr(executable, L'\\');
         if (!lastSeparator) return;
         *lastSeparator = L'\0';
+        auto parentSeparator = wcsrchr(executable, L'\\');
+        if(parentSeparator && _wcsicmp(parentSeparator+1,L"app")==0)*parentSeparator=L'\0';
 
         wchar_t dataDirectory[4096]{};
         wchar_t logDirectory[4096]{};

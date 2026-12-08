@@ -810,9 +810,9 @@ fire_and_forget MainWindow::RepairFpsAsync(){
     auto self=get_strong();
     if(installing||checking||dialogOpen||closing||m_core.IsGameRunning()||m_operationBusy)co_return;
     if(m_fpsWorkerProcess&&WaitForSingleObject(m_fpsWorkerProcess,0)==WAIT_TIMEOUT){co_await Dialog(L"帧率后台正在运行",L"请关闭帧率解锁并等待后台退出后重试。");co_return;}
-    installing=true;auto c=std::make_shared<gas::updates::DownloadControl>();control=c;auto report=Reporter(c);bool mirror=prefs.preferGitCode;
+    installing=true;auto c=std::make_shared<gas::updates::DownloadControl>();control=c;auto report=Reporter(c);
     SetProgress(L"正在修复帧率组件…",-1);RefreshState();
-    apartment_context ui;co_await resume_background();auto result=m_core.InstallComponent(true,L"",report,mirror,c.get());co_await ui;
+    apartment_context ui;co_await resume_background();auto result=m_core.InstallComponent(true,L"",report,c.get());co_await ui;
     installing=false;FinishProgress();RefreshLaunchSettingsUi();RefreshFpsStatus();if(!closing&&!c->Cancelled())co_await Dialog(result.success?L"修复完成":L"修复失败",result.message);
 }
 

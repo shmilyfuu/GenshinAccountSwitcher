@@ -13,7 +13,7 @@
 #include "component.h"
 using namespace winrt::Windows::Data::Json;
 namespace gas {
-fs::path Root(){std::wstring b(32768,L'\0');auto n=GetModuleFileNameW(nullptr,b.data(),(DWORD)b.size());if(!n||n>=b.size())throw std::runtime_error("module-path");b.resize(n);return fs::path(b).parent_path();}
+fs::path Root(){std::wstring b(32768,L'\0');auto n=GetModuleFileNameW(nullptr,b.data(),(DWORD)b.size());if(!n||n>=b.size())throw std::runtime_error("module-path");b.resize(n);auto dir=fs::path(b).parent_path();if(_wcsicmp(dir.filename().c_str(),L"app")==0&&fs::is_regular_file(dir.parent_path()/L"GameLauncher.exe"))return dir.parent_path();return dir;}
 fs::path Data(fs::path const& r){return r/L"data";}
 fs::path Framework(fs::path const& r,Profile const& p){return r/L"OpenHoYoShade"/(p.frameworkName.empty()?p.id:p.frameworkName);}
 fs::path Injector(fs::path const& r,Profile const& p){return p.injector.empty()?Framework(r,p)/L"inject.exe":fs::path(p.injector);}
@@ -91,8 +91,8 @@ void SaveProfile(fs::path const& r,Profile& p){
  if(!p.file.empty()&&!same){std::error_code ec;fs::remove(p.file,ec);if(ec){fs::remove(dst);throw std::runtime_error("rename-config");}}p.file=dst;
  }catch(...){if(moved){std::error_code ec;fs::rename(newDir,oldDir,ec);}throw;}
 }
-Preferences LoadPreferences(fs::path const& r){try{auto j=Read(Data(r)/L"settings.json");return {S(j,L"selected"),j.GetNamedBoolean(L"paneOpen",true),j.GetNamedBoolean(L"preferGitCode",false)};}catch(...){return {};}}
-void SavePreferences(fs::path const& r,Preferences const& p){JsonObject j;try{j=Read(Data(r)/L"settings.json");}catch(...){}Set(j,L"selected",p.selected);j.SetNamedValue(L"paneOpen",JsonValue::CreateBooleanValue(p.paneOpen));j.SetNamedValue(L"preferGitCode",JsonValue::CreateBooleanValue(p.preferGitCode));Write(Data(r)/L"settings.json",j);}
+Preferences LoadPreferences(fs::path const& r){try{auto j=Read(Data(r)/L"settings.json");return {S(j,L"selected"),j.GetNamedBoolean(L"paneOpen",true)};}catch(...){return {};}}
+void SavePreferences(fs::path const& r,Preferences const& p){JsonObject j;try{j=Read(Data(r)/L"settings.json");}catch(...){}Set(j,L"selected",p.selected);j.SetNamedValue(L"paneOpen",JsonValue::CreateBooleanValue(p.paneOpen));if(j.HasKey(L"preferGitCode"))j.Remove(L"preferGitCode");Write(Data(r)/L"settings.json",j);}
 bool ConfiguredGameRunning(fs::path const& r){try{std::wstring errors;for(auto const& p:LoadProfiles(r,errors))if(TargetRunning(p.game))return true;return !errors.empty();}catch(...){return true;}}
 void Log(fs::path const& r,Profile const& p,std::wstring const& message){try{auto dir=Data(r)/L"logs";fs::create_directories(dir);std::ofstream f(dir/(p.id+L".log"),std::ios::binary|std::ios::app);SYSTEMTIME t{};GetLocalTime(&t);wchar_t stamp[64]{};swprintf_s(stamp,L"%04u-%02u-%02u %02u:%02u:%02u ",t.wYear,t.wMonth,t.wDay,t.wHour,t.wMinute,t.wSecond);f<<winrt::to_string(winrt::hstring(std::wstring(stamp)+message+L"\r\n"));}catch(...){}}
 }

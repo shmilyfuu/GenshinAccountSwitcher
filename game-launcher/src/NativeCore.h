@@ -53,7 +53,6 @@ namespace gas
         std::wstring manualGamePath;
         bool localReShadeEnabled{ false };
         bool localReShadeAutoWait{ false };
-        bool preferGitCode{ false };
     };
 
     enum class CurrentMatchKind
@@ -126,9 +125,7 @@ namespace gas
         bool LocalReShadeInstalled() const;
         std::wstring FpsMissingFiles() const;
         OperationResult InstallComponent(bool fps, std::wstring const& tag, updates::Progress const& progress,
-                                         bool preferGitCode, updates::DownloadControl* control) const;
-        bool PreferGitCode() const;
-        OperationResult SetPreferGitCode(bool enabled);
+                                         updates::DownloadControl* control) const;
         std::wstring LocalReShadeRelease() const;
         std::pair<std::wstring,std::wstring> VerifyInstalledComponents() const;
         std::wstring LocalReShadeMissingFiles() const;

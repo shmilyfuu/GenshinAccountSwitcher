@@ -4,6 +4,10 @@ $source = [System.Drawing.Image]::FromFile((Join-Path $PSScriptRoot 'AppIcon.png
 $sizes = @(16,20,24,32,40,48,64,96,128,256)
 $frames = New-Object 'System.Collections.Generic.List[byte[]]'
 try {
+    if ($source.Width -ne $source.Height -or $source.Width -lt ($sizes | Measure-Object -Maximum).Maximum) {
+        throw 'AppIcon.png must be square and at least 256 x 256 pixels.'
+    }
+    Write-Host "Icon source: $($source.Width) x $($source.Height), $($source.PixelFormat)"
     foreach ($size in $sizes) {
         $bitmap = New-Object System.Drawing.Bitmap($size,$size,[System.Drawing.Imaging.PixelFormat]::Format32bppArgb)
         $graphics = [System.Drawing.Graphics]::FromImage($bitmap)

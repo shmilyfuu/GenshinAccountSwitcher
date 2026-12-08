@@ -223,11 +223,7 @@ namespace gas
 
     AppCore::AppCore()
     {
-        std::wstring buffer(32768, L'\0');
-        DWORD length = GetModuleFileNameW(nullptr, buffer.data(), static_cast<DWORD>(buffer.size()));
-        if (length == 0 || length >= buffer.size()) throw Win32Error("GetModuleFileNameW");
-        buffer.resize(length);
-        m_baseDirectory = fs::path(buffer).parent_path();
+        m_baseDirectory = gas::Root();
         m_dataDirectory = m_baseDirectory / L"data";
         m_accountsDirectory = m_dataDirectory / L"accounts";
         m_recoveryDirectory = m_dataDirectory / L"recovery";
@@ -758,7 +754,7 @@ namespace gas
         return {fps,shade};
     }
 
-    OperationResult AppCore::InstallComponent(bool fps, std::wstring const& tag, updates::Progress const& progress, bool preferGitCode, updates::DownloadControl* control) const
+    OperationResult AppCore::InstallComponent(bool fps, std::wstring const& tag, updates::Progress const& progress, updates::DownloadControl* control) const
     {
         fs::path stage;
         std::vector<std::pair<fs::path,fs::path>> replacements;
@@ -801,14 +797,12 @@ namespace gas
                 }
                 if (!cached)
                 {
-                    auto release = updates::FindPackage(updates::Kind::Fps,kAppVersion,true,progress,preferGitCode,control);
-                    if (!release) throw std::runtime_error("fps-matching-release-unavailable");
-                    updates::DownloadVerified(*release,archive,progress,expected,control);
+                    throw std::runtime_error("fps-recovery-package-missing-or-invalid");
                 }
             }
             else
             {
-                auto release = updates::FindPackage(updates::Kind::Shade,tag,false,progress,preferGitCode,control);
+                auto release = updates::FindPackage(updates::Kind::Shade,tag,false,progress,gas::UpdateSource::GitHub,control);
                 if (!release) throw std::runtime_error("shade-release-unavailable");
                 installedTag=release->tag;
                 updates::DownloadVerified(*release,archive,progress,{},control);
@@ -909,14 +903,6 @@ namespace gas
             if(control&&control->Cancelled())return OperationResult::Fail(L"下载已取消。");
             return OperationResult::Fail(L"组件安装失败："+detail);
         }
-    }
-
-    bool AppCore::PreferGitCode() const { return LoadSettings().preferGitCode; }
-
-    OperationResult AppCore::SetPreferGitCode(bool enabled)
-    {
-        try {auto settings=LoadSettings();settings.preferGitCode=enabled;SaveSettings(settings);return OperationResult::Ok(enabled?L"下载来源：GitCode":L"下载来源：GitHub");}
-        catch(...) {return OperationResult::Fail(L"下载来源保存失败。");}
     }
 
     bool AppCore::LocalReShadeEnabled() const
@@ -1604,7 +1590,6 @@ namespace gas
             settings.manualGamePath = obj.GetNamedString(L"manualGamePath", L"").c_str();
             settings.localReShadeEnabled = obj.GetNamedBoolean(L"localReShadeEnabled", false);
             settings.localReShadeAutoWait = obj.GetNamedBoolean(L"localReShadeAutoWait", false);
-            settings.preferGitCode = obj.GetNamedBoolean(L"preferGitCode", obj.GetNamedBoolean(L"preferGitee", false));
         }
         catch (...) {}
         return settings;
@@ -1614,10 +1599,10 @@ namespace gas
     {
         using namespace winrt::Windows::Data::Json;
         JsonObject obj;
+        if(fs::exists(m_settingsFile))try{obj=JsonObject::Parse(winrt::hstring(ReadTextUtf8(m_settingsFile)));}catch(...){}
         obj.Insert(L"manualGamePath", JsonValue::CreateStringValue(winrt::hstring(settings.manualGamePath)));
         obj.Insert(L"localReShadeEnabled", JsonValue::CreateBooleanValue(settings.localReShadeEnabled));
         obj.Insert(L"localReShadeAutoWait", JsonValue::CreateBooleanValue(settings.localReShadeAutoWait));
-        obj.Insert(L"preferGitCode", JsonValue::CreateBooleanValue(settings.preferGitCode));
         AtomicWriteTextUtf8(m_settingsFile, obj.Stringify().c_str());
     }
 
