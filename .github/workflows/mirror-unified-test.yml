@@ -1,0 +1,58 @@
+name: Mirror unified test package to CNB
+on:
+  push:
+    branches: [feature/unified-game-manager]
+    paths:
+      - '.github/workflows/mirror-unified-test.yml'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  mirror:
+    runs-on: ubuntu-latest
+    timeout-minutes: 55
+    concurrency:
+      group: cnb-game-launcher-publish
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 77348640e93a8cf58f8f41c89ba8c726922df83a
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: GameLauncher-v2.0.0-test.3-Windows-x64
+          path: release
+          github-token: ${{ github.token }}
+          run-id: '48081963201'
+      - name: Publish unified test attachment
+        env:
+          CNB_TOKEN: ${{ secrets.CNB_TOKEN }}
+          CNB_REPO: ${{ vars.CNB_REPO }}
+          CNB_BRANCH: ${{ vars.CNB_BRANCH }}
+          VERSION: v2.0.0-test.3
+        run: |
+          python3 -m pip install requests
+          (cd release && sha256sum -c GameLauncher-v2.0.0-test.3-Windows-x64.zip.sha256)
+          python3 - <<'PY'
+          import importlib.util
+          from pathlib import Path
+
+          spec = importlib.util.spec_from_file_location("cnb", ".github/scripts/publish-game-launcher-cnb.py")
+          cnb = importlib.util.module_from_spec(spec)
+          spec.loader.exec_module(cnb)
+          if not cnb.TOKEN or cnb.REPO != "ethanshmily/github-mirror":
+              raise RuntimeError("CNB repository configuration invalid")
+          tag = "unified-game-manager-test"
+          release = cnb.get_release(tag, "游戏启动管理器合并版 · 测试版", True)
+          if not release.get("prerelease"):
+              raise RuntimeError("Expected independent test release")
+          archive = Path("release/GameLauncher-v2.0.0-test.3-Windows-x64.zip")
+          existing = cnb.asset_names(cnb.release_detail(release))
+          for path in (Path(str(archive) + ".sha256"), archive):
+              if path.name in existing:
+                  cnb.verify(tag, path, cnb.sha(path))
+              else:
+                  cnb.upload(release, tag, path)
+          print("Unified test package verified", flush=True)
+          PY
