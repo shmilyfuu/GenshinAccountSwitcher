@@ -1,11 +1,5 @@
 name: Retry CNB Game Launcher
 on:
-  push:
-    branches: [feature/azur-promilia-launcher]
-    paths:
-      - '.github/workflows/retry-cnb-game-launcher.yml'
-      - '.github/scripts/publish-game-launcher-cnb.py'
-      - '.github/scripts/test-publish-game-launcher-cnb.py'
   workflow_dispatch:
     inputs:
       run_id:
@@ -31,13 +25,13 @@ jobs:
           name: GameLauncher-Windows-x64
           path: release
           github-token: ${{ github.token }}
-          run-id: ${{ inputs.run_id || '47826205840' }}
+          run-id: ${{ inputs.run_id }}
       - name: Push and verify CNB release
         env:
           CNB_TOKEN: ${{ secrets.CNB_TOKEN }}
           CNB_REPO: ${{ vars.CNB_REPO }}
           CNB_BRANCH: ${{ vars.CNB_BRANCH }}
-          VERSION: ${{ inputs.version || 'v0.3.6-test.1' }}
+          VERSION: ${{ inputs.version }}
         run: |
           python3 -m pip install requests
           python3 .github/scripts/test-publish-game-launcher-cnb.py

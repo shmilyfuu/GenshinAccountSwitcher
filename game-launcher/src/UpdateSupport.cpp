@@ -212,6 +212,17 @@ namespace gas::updates
                 return {};
             if(kind!=Kind::Shade&&!allowTest&&(TestTag(tag)||BoolField(release,L"prerelease")||StringField(release,L"release_status")==L"pre"))return {};
             auto name=Name(kind,tag);
+            auto downloadTag=remoteTag;
+            if(mirror)
+            {
+                auto grouped=StringField(release,L"download_tag");
+                if(!grouped.empty())
+                {
+                    if(kind!=Kind::Manager||grouped!=L"game-launcher")return {};
+                    downloadTag=grouped;
+                    name=L"GameLauncher-"+tag+L"-Windows-x64.zip";
+                }
+            }
             auto assets=ArrayField(release,L"assets");
             Package p{kind,tag,name,L"",L"",L"",source};
             for(auto const& item:assets)
@@ -219,7 +230,7 @@ namespace gas::updates
                 auto a=item.GetObject();
                 const auto n=StringField(a,L"name");
                 if(n!=name&&n!=name+L".sha256")continue;
-                auto url=mirror?MirrorAsset(remoteTag,n):StringField(a,L"browser_download_url");
+                auto url=mirror?MirrorAsset(downloadTag,n):StringField(a,L"browser_download_url");
                 if(url.empty()&&!mirror)url=StringField(a,L"browserDownloadUrl");
                 if(!AllowedAsset(url,source))continue;
                 if(n==name)
@@ -241,15 +252,8 @@ namespace gas::updates
             auto base=Api(kind)+L"/releases";
             if(mirror)
             {
-                if(!exact.empty())
-                {
-                    if(!ParseVersion(exact)||(kind!=Kind::Shade&&!allowTest&&TestTag(exact)))
-                        throw std::runtime_error("invalid-release-tag");
-                    auto name=Name(kind,exact);
-                    auto remote=ReleaseTag(kind,exact,true);
-                    return Package{kind,exact,name,MirrorAsset(remote,name),
-                        MirrorAsset(remote,name+L".sha256"),L"",source};
-                }
+                if(!exact.empty()&&(!ParseVersion(exact)||(kind!=Kind::Shade&&!allowTest&&TestTag(exact))))
+                    throw std::runtime_error("invalid-release-tag");
                 auto project=kind==Kind::Shade?std::wstring(L"openhoyoshade"):std::wstring(L"game-launcher");
                 auto url=MirrorAsset(L"manifests",project+L".json");
                 JsonObject manifest;
@@ -306,7 +310,7 @@ namespace gas::updates
             }
             std::sort(ordered.begin(),ordered.end(),[](auto const& a,auto const& b){return a.first>b.first;});
             for(auto const& [v,r]:ordered)
-                if(auto p=FromRelease(r,kind,source,allowTest,{},control))
+                if(auto p=FromRelease(r,kind,source,allowTest,exact,control))
                 {
                     if(mirror&&p->digest.empty())throw std::runtime_error("版本清单缺少 SHA-256");
                     return p;

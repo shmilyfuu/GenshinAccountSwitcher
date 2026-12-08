@@ -18,7 +18,8 @@ REPO = os.environ.get("CNB_REPO", "").strip().removeprefix("https://cnb.cool/").
 BRANCH = os.environ.get("CNB_BRANCH", "").strip()
 VERSION = os.environ.get("VERSION", "")
 PROJECT = "game-launcher"
-TAG = PROJECT + "-" + VERSION
+TAG = PROJECT
+VERSION_TAG = PROJECT + "-" + VERSION
 NAMES = ("GameLauncher-Windows-x64.zip", "GameLauncher-Windows-x64.zip.sha256")
 ROOT = Path("release")
 
@@ -60,7 +61,7 @@ def api(method, path, *, data=None, params=None, allowed=(200,), operation="requ
     try:
         return r.json()
     except ValueError:
-        if method == "POST" and r.status_code in (200, 201, 204):
+        if method in ("POST","DELETE") and r.status_code in (200, 201, 204):
             return None
         raise RuntimeError("Invalid CNB API response") from None
 
@@ -227,67 +228,162 @@ def upload(release, tag, path, overwrite=False):
             time.sleep(attempt * 5)
 
 
+def version_of(record):
+    m = re.fullmatch(r"game-launcher-v(\d+)\.(\d+)\.(\d+)(?:-test\.(\d+))?", record.get("tag_name", ""))
+    if not m or record.get("draft") is not False or record.get("prerelease") is not (m[4] is not None):
+        raise RuntimeError("Invalid launcher release record")
+    return tuple(map(int,m.groups()[:3])) + (int(m[4] or 0),)
+
+
+def keep_recent(entries):
+    for entry in entries:
+        version_of(entry)
+    if len({e["tag_name"] for e in entries}) != len(entries):
+        raise RuntimeError("Duplicate launcher version")
+    return sorted([e for pre in (False, True) for e in sorted(
+        (r for r in entries if r["prerelease"] is pre), key=version_of, reverse=True)[:3]], key=version_of, reverse=True)
+
+
+def grouped_name(tag, original):
+    if original not in NAMES:
+        raise RuntimeError("Invalid launcher filename")
+    return "GameLauncher-" + tag.removeprefix(PROJECT+"-") + "-Windows-x64.zip" + (".sha256" if original.endswith(".sha256") else "")
+
+
+def archived_assets(record):
+    tag=record["tag_name"]
+    version_of(record)
+    try:
+        response=requests.get("https://api.github.com/repos/shmilyfuu/GenshinAccountSwitcher/releases/tags/"+tag,
+                              timeout=(20,60), headers={"Accept":"application/vnd.github+json"})
+    except requests.RequestException:
+        raise RuntimeError("GitHub archive request failed") from None
+    if response.status_code!=200:
+        raise RuntimeError("GitHub archive missing: "+tag)
+    remote=response.json()
+    if remote.get("tag_name")!=tag or remote.get("draft") or bool(remote.get("prerelease"))!=record["prerelease"]:
+        raise RuntimeError("GitHub archive identity mismatch: "+tag)
+    assets={a["name"]:a for a in remote["assets"]}
+    if not all(name in assets and re.fullmatch(r"sha256:[a-f0-9]{64}",assets[name].get("digest") or "") for name in NAMES):
+        raise RuntimeError("GitHub archive assets unverified: "+tag)
+    return assets
+
+
+def group_record(record, release, root, source_paths=None):
+    tag=record["tag_name"]
+    grouped=record.get("download_tag")==PROJECT
+    if record.get("download_tag") not in (None,PROJECT):
+        raise RuntimeError("Invalid launcher download tag")
+    remote=archived_assets(record)
+    old={a["name"]:a for a in record["assets"]}
+    result={"tag_name":tag,"download_tag":PROJECT,"prerelease":record["prerelease"],"draft":False,"assets":[]}
+    existing=asset_names(release_detail(release))
+    for original in reversed(NAMES):
+        filename=grouped_name(tag,original)
+        asset=old.get(filename if grouped else original)
+        archive=remote[original]
+        if not asset or asset.get("digest")!=archive["digest"] or asset.get("size")!=archive["size"]:
+            raise RuntimeError("Launcher release digest mismatch: "+tag)
+        path=root/filename
+        if source_paths is not None:
+            path.write_bytes(source_paths[original].read_bytes())
+        else:
+            public_download(PROJECT if grouped else tag,filename if grouped else original,path,archive["size"])
+        if path.stat().st_size!=archive["size"] or "sha256:"+sha(path)!=archive["digest"]:
+            raise RuntimeError("Launcher source file mismatch: "+filename)
+        if filename not in existing:
+            upload(release,PROJECT,path)
+        else:
+            verify(PROJECT,path,sha(path))
+        result["assets"].append({"name":filename,"digest":archive["digest"],"size":archive["size"]})
+    result["assets"].sort(key=lambda a:a["name"])
+    return result
+
+
+def cleanup(release, entries, kept):
+    # Validate every older version's GitHub archive before deleting its mirror.
+    keep_names={a["name"] for record in kept for a in record["assets"]}
+    current=release_detail(release)
+    for entry in entries:
+        tag=entry["tag_name"]
+        remote=archived_assets(entry)
+        legacy=find_release(tag)
+        if legacy:
+            detail=release_detail(legacy)
+            if detail["tag_name"]!=tag or asset_names(detail)!=set(NAMES):
+                raise RuntimeError("Unexpected legacy release assets: "+tag)
+            for name in NAMES:
+                with tempfile.TemporaryDirectory() as tmp:
+                    path=Path(tmp)/name
+                    public_download(tag,name,path,remote[name]["size"])
+                    if "sha256:"+sha(path)!=remote[name]["digest"]:
+                        raise RuntimeError("Legacy archive digest mismatch: "+tag)
+            api("DELETE",f"/{REPO}/-/releases/{quote(str(detail['id']),safe='')}",allowed=(200,204),operation="legacy release deletion")
+            api("DELETE",f"/{REPO}/-/git/tags/{quote(tag,safe='')}",allowed=(200,204,404),operation="legacy tag deletion")
+            log("Removed migrated legacy release: "+tag)
+        if tag in {e["tag_name"] for e in kept}:
+            continue
+        for original in NAMES:
+            name=grouped_name(tag,original)
+            asset=next((a for a in current.get("assets",[]) if a.get("name")==name),None)
+            if not asset or name in keep_names:
+                continue
+            with tempfile.TemporaryDirectory() as tmp:
+                path=Path(tmp)/name
+                public_download(PROJECT,name,path,remote[original]["size"])
+                if "sha256:"+sha(path)!=remote[original]["digest"]:
+                    raise RuntimeError("Retired grouped archive digest mismatch: "+name)
+            api("DELETE",f"/{REPO}/-/releases/{quote(str(current['id']),safe='')}/assets/{quote(str(asset['id']),safe='')}",allowed=(200,204),operation="asset deletion")
+            log("Removed retired attachment: "+name)
+
+
 def main():
-    if not TOKEN:
-        raise RuntimeError("CNB_TOKEN is missing")
-    if not re.fullmatch(r"[A-Za-z0-9_.-]+(?:/[A-Za-z0-9_.-]+)+", REPO) or any(
-            part in (".", "..") for part in REPO.split("/")):
-        raise RuntimeError("CNB_REPO repository variable is missing or invalid; use org/repo")
-    if not re.fullmatch(r"v\d+\.\d+\.\d+(?:-test\.\d+)?", VERSION):
+    if not TOKEN or REPO != "ethanshmily/github-mirror":
+        raise RuntimeError("CNB repository configuration invalid")
+    if not re.fullmatch(r"v\d+\.\d+\.\d+(?:-test\.\d+)?",VERSION):
         raise RuntimeError("Invalid VERSION")
-    expected = {name: sha(ROOT / name) for name in NAMES}
-    sidecar = (ROOT / NAMES[1]).read_text(encoding="utf-8-sig").split()[0].lower()
-    if sidecar != expected[NAMES[0]]:
+    expected={name:sha(ROOT/name) for name in NAMES}
+    if (ROOT/NAMES[1]).read_text(encoding="utf-8-sig").split()[0].lower()!=expected[NAMES[0]]:
         raise RuntimeError("Source checksum mismatch")
-    pre = "-test." in VERSION
-    release = get_release(TAG, "游戏启动管理器 " + VERSION, pre)
-    if bool(release.get("prerelease")) != pre:
-        raise RuntimeError("Release prerelease state mismatch")
-    existing = asset_names(release)
-    # Verify the small checksum attachment first, before transferring the ZIP.
-    for name in reversed(NAMES):
-        if name in existing:
-            verify(TAG, ROOT / name, expected[name])
-        else:
-            upload(release, TAG, ROOT / name)
-    record = {"tag_name": TAG, "prerelease": pre, "draft": False,
-              "assets": [{"name": n, "digest": "sha256:" + expected[n],
-                          "size": (ROOT / n).stat().st_size} for n in sorted(NAMES)]}
-    index_release = get_release("manifests", "Software release manifests")
-    index_name = PROJECT + ".json"
+    record={"tag_name":VERSION_TAG,"prerelease":"-test." in VERSION,"draft":False,
+            "assets":[{"name":name,"digest":"sha256:"+expected[name],"size":(ROOT/name).stat().st_size} for name in NAMES]}
+    release=get_release(PROJECT,"游戏启动管理器")
+    index_release=get_release("manifests","Software release manifests")
     with tempfile.TemporaryDirectory() as tmp:
-        index = Path(tmp) / index_name
-        entries = []
-        index_exists = index_name in asset_names(index_release)
-        if index_exists:
-            public_download("manifests", index_name, index, 4 * 1024 * 1024)
-            manifest = json.loads(index.read_bytes())
-            if manifest.get("schema") != 1 or manifest.get("project") != PROJECT:
-                raise RuntimeError("Existing manifest schema mismatch")
-            entries = manifest["releases"]
-            if not isinstance(entries, list):
-                raise RuntimeError("Invalid existing manifest release list")
-        previous = next((entry for entry in entries if entry["tag_name"] == TAG), None)
-        if previous is not None and previous != record:
-            raise RuntimeError("Immutable release record changed")
-        entries = [entry for entry in entries if entry["tag_name"] != TAG] + [record]
-        entries.sort(key=lambda entry: entry["tag_name"])
-        content = (json.dumps({"schema": 1, "project": PROJECT, "releases": entries},
-                              ensure_ascii=False, indent=2) + "\n").encode()
-        if index.exists() and index.read_bytes() == content:
-            log("CNB manifest unchanged")
-        else:
+        root=Path(tmp)
+        index=root/(PROJECT+".json")
+        exists=index.name in asset_names(index_release)
+        entries=[]
+        if exists:
+            public_download("manifests",index.name,index,4*1024*1024)
+            data=json.loads(index.read_bytes())
+            if data.get("schema")!=1 or data.get("project")!=PROJECT:
+                raise RuntimeError("Invalid launcher manifest")
+            entries=data["releases"]
+        previous=next((e for e in entries if e["tag_name"]==VERSION_TAG),None)
+        if previous:
+            known={a["name"]:a["digest"] for a in previous["assets"]}
+            if any(known.get(grouped_name(VERSION_TAG,n) if previous.get("download_tag")==PROJECT else n)!="sha256:"+expected[n] for n in NAMES):
+                raise RuntimeError("Immutable launcher release changed")
+        all_entries=[e for e in entries if e["tag_name"]!=VERSION_TAG]+[record]
+        selected=keep_recent(all_entries)
+        kept=[]
+        for entry in selected:
+            kept.append(group_record(entry,release,root,{n:ROOT/n for n in NAMES} if entry["tag_name"]==VERSION_TAG else None))
+        content=(json.dumps({"schema":1,"project":PROJECT,"releases":kept},ensure_ascii=False,indent=2)+"\n").encode()
+        if not index.exists() or index.read_bytes()!=content:
             index.write_bytes(content)
-            upload(index_release, "manifests", index, overwrite=index_exists)
-    log(f"CNB release and manifest verified: {TAG}")
+            upload(index_release,"manifests",index,overwrite=exists)
+        cleanup(release,all_entries,kept)
+    log("CNB grouped launcher release and manifest verified: "+VERSION_TAG)
 
 
 if __name__ == "__main__":
     try:
         main()
     except Exception as e:
-        log(str(e) if isinstance(e, RuntimeError) else f"Unexpected {type(e).__name__}")
+        log(str(e) if isinstance(e,RuntimeError) else f"Unexpected {type(e).__name__}")
         for frame in traceback.extract_tb(e.__traceback__):
-            if Path(frame.filename).name == Path(__file__).name:
+            if Path(frame.filename).name==Path(__file__).name:
                 log(f"Failure location: {frame.name}:{frame.lineno}")
         raise SystemExit(1) from None
