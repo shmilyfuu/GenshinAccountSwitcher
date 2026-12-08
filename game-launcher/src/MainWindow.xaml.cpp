@@ -10,6 +10,8 @@
 #include <wincodec.h>
 #include <robuffer.h>
 #include <winrt/Microsoft.UI.Xaml.Media.Imaging.h>
+#include <winrt/Microsoft.UI.Xaml.Input.h>
+#include <winrt/Microsoft.UI.Input.h>
 #include <algorithm>
 #include <cmath>
 #include <objbase.h>
