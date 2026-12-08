@@ -25,6 +25,7 @@ struct MainWindow:MainWindowT<MainWindow>{
     void OnLogsClick(IInspectable const&,Microsoft::UI::Xaml::RoutedEventArgs const&);
     void OnProfileTabClick(IInspectable const&,Microsoft::UI::Xaml::RoutedEventArgs const&);
     void OnStartClick(IInspectable const&,Microsoft::UI::Xaml::RoutedEventArgs const&);
+    void OnCloseBehaviorChanged(IInspectable const&,Microsoft::UI::Xaml::RoutedEventArgs const&);
     void OnSourceChanged(IInspectable const&,Microsoft::UI::Xaml::RoutedEventArgs const&);
     void OnTestUpdatesToggled(IInspectable const&,Microsoft::UI::Xaml::RoutedEventArgs const&);
     void OnCheckClick(IInspectable const&,Microsoft::UI::Xaml::RoutedEventArgs const&);
@@ -43,7 +44,9 @@ struct MainWindow:MainWindowT<MainWindow>{
     void OnFpsNumberChanged(IInspectable const&,Microsoft::UI::Xaml::Controls::NumberBoxValueChangedEventArgs const&);
     void OnFpsSliderChanged(IInspectable const&,Microsoft::UI::Xaml::Controls::Primitives::RangeBaseValueChangedEventArgs const&);
 private:
-    bool trayAdded{},exitRequested{};
+    bool trayAdded{},exitRequested{},closePromptPending{};
+    void RefreshCloseBehavior();
+    winrt::fire_and_forget PromptCloseAsync();
     UINT taskbarCreated{};
     void InitTray();
     void RemoveTray() noexcept;

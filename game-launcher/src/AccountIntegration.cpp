@@ -743,6 +743,7 @@ void MainWindow::RefreshAccountLayout(){
     const bool show=IsGenshin(current);
     AccountTab().Visibility(show?Visibility::Visible:Visibility::Collapsed);
     FpsTab().Visibility(show?Visibility::Visible:Visibility::Collapsed);
+    FpsQuickControls().Visibility(show?Visibility::Visible:Visibility::Collapsed);
     SwitchButton().Visibility(show?Visibility::Visible:Visibility::Collapsed);
     ShowProfileTab(profileTab);
     for(auto const& item:{AccountRefreshItem(),UpdateMenuItem(),RenameMenuItem(),DeleteMenuItem(),RestoreMenuItem()})item.Visibility(show?Visibility::Visible:Visibility::Collapsed);
@@ -770,7 +771,7 @@ void MainWindow::UpdateButtonStates(){
         StartButton().IsEnabled(allowed&&gas::ValidExe(current->profile.game));
         StartButton().Content(box_value(m_core.IsGameRunning()?L"游戏运行中":differs?L"切换并启动":L"启动游戏"));
     }
-    FpsToggle().IsEnabled(m_componentsChecked&&m_fpsComponentInstalled&&!installing&&!m_operationBusy);
+    FpsToggle().IsEnabled(m_componentsChecked&&m_fpsComponentInstalled&&!installing&&!m_operationBusy&&!dialogOpen);
     FpsDownloadButton().IsEnabled(!m_core.IsGameRunning()&&!installing&&!checking&&!m_operationBusy);
     FpsNumber().IsEnabled(m_fpsEnabled&&m_fpsComponentInstalled&&!installing&&!m_operationBusy);
     FpsSlider().IsEnabled(FpsNumber().IsEnabled());

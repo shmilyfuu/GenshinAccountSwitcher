@@ -18,8 +18,8 @@
                         <Button Content="添加配置" Style="{StaticResource AccentButtonStyle}" HorizontalAlignment="Center" Click="OnAddClick"/>
                     </StackPanel>
                 </Grid>
-                <Grid x:Name="ProfilePage" MaxWidth="800" HorizontalAlignment="Stretch" Padding="20,16,20,12" RowSpacing="12" Visibility="Collapsed">
-                    <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+                <Grid x:Name="ProfilePage" MaxWidth="640" HorizontalAlignment="Stretch" Padding="20,16,20,12" RowSpacing="12" Visibility="Collapsed">
+                    <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
                     <Grid ColumnSpacing="8">
                         <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                         <TextBlock x:Name="ProfileTitle" Style="{StaticResource TitleTextBlockStyle}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
@@ -46,7 +46,17 @@
                             </MenuFlyout></Button.Flyout>
                         </Button>
                     </Grid>
-                    <Border Grid.Row="1" BorderThickness="0,0,0,1" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}">
+                    <StackPanel Grid.Row="1" Orientation="Horizontal" Spacing="24">
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <TextBlock Text="ReShade" VerticalAlignment="Center"/>
+                            <ToggleSwitch x:Name="ShadeEnabled" OnContent="{x:Null}" OffContent="{x:Null}" Width="44" MinWidth="0" Padding="0" HorizontalAlignment="Right" HorizontalContentAlignment="Right" AutomationProperties.Name="启用 ReShade" Toggled="OnShadeToggled" VerticalAlignment="Center"/>
+                        </StackPanel>
+                        <StackPanel x:Name="FpsQuickControls" Orientation="Horizontal" Spacing="8" Visibility="Collapsed">
+                            <TextBlock Text="帧率解锁" VerticalAlignment="Center"/>
+                            <ToggleSwitch x:Name="FpsToggle" OnContent="{x:Null}" OffContent="{x:Null}" Width="44" MinWidth="0" Padding="0" VerticalAlignment="Center" AutomationProperties.Name="启用帧率解锁"/>
+                        </StackPanel>
+                    </StackPanel>
+                    <Border Grid.Row="2" BorderThickness="0,0,0,1" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}">
                         <StackPanel Orientation="Horizontal" Spacing="4">
                         <Button x:Name="AccountTab" Tag="account" Click="OnProfileTabClick" Height="36" Padding="10,0" Background="Transparent" BorderThickness="0" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" Visibility="Collapsed" AutomationProperties.Name="账号管理">
                             <Grid RowSpacing="0">
@@ -78,7 +88,7 @@
                         </Button>
                         </StackPanel>
                     </Border>
-                    <Grid x:Name="AccountPane" Grid.Row="2" Visibility="Collapsed">
+                    <Grid x:Name="AccountPane" Grid.Row="3" Visibility="Collapsed">
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto"/>
                     <RowDefinition Height="*"/>
@@ -160,7 +170,7 @@
                           SelectionChanged="OnAccountSelectionChanged" />
             </Grid>
             </Grid>
-                    <ScrollViewer x:Name="GameSettingsScroll" Grid.Row="2" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Visibility="Collapsed">
+                    <ScrollViewer x:Name="GameSettingsScroll" Grid.Row="3" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Visibility="Collapsed">
                         <StackPanel Spacing="8" Padding="0,0,4,0">
                             <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="{ThemeResource ControlCornerRadius}" Padding="12">
                                 <StackPanel Spacing="8">
@@ -186,16 +196,16 @@
                             </Border>
                         </StackPanel>
                     </ScrollViewer>
-                    <ScrollViewer x:Name="ShadeScroll" Grid.Row="2" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Visibility="Collapsed">
+                    <ScrollViewer x:Name="ShadeScroll" Grid.Row="3" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Visibility="Collapsed">
                         <StackPanel Spacing="8" Padding="0,0,4,0">
                             <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="{ThemeResource ControlCornerRadius}" Padding="12">
                                 <Grid ColumnSpacing="8">
                                     <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                                     <StackPanel Spacing="2" VerticalAlignment="Center">
-                                        <TextBlock Text="启用 ReShade" Style="{StaticResource BodyStrongTextBlockStyle}"/>
+                                        <TextBlock Text="框架版本" Style="{StaticResource BodyStrongTextBlockStyle}"/>
                                         <TextBlock x:Name="ShadeVersion" Style="{StaticResource CaptionTextBlockStyle}" TextWrapping="Wrap"/>
                                     </StackPanel>
-                                    <ToggleSwitch x:Name="ShadeEnabled" Grid.Column="1" OnContent="{x:Null}" OffContent="{x:Null}" Width="44" MinWidth="0" Padding="0" HorizontalAlignment="Right" HorizontalContentAlignment="Right" AutomationProperties.Name="启用 ReShade" Toggled="OnShadeToggled" VerticalAlignment="Center"/>
+                                    
                                 </Grid>
                             </Border>
                             <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="{ThemeResource ControlCornerRadius}" Padding="12">
@@ -249,13 +259,13 @@
                             </Border>
                         </StackPanel>
                     </ScrollViewer>
-                    <ScrollViewer x:Name="FpsScroll" Grid.Row="2" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Visibility="Collapsed">
+                    <ScrollViewer x:Name="FpsScroll" Grid.Row="3" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Visibility="Collapsed">
                             <StackPanel x:Name="FpsPane" Spacing="8">
                                 <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="{ThemeResource ControlCornerRadius}" Padding="12">
                                     <StackPanel Spacing="8">
                                         <Grid ColumnSpacing="8"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                                             <StackPanel Spacing="2"><TextBlock Text="帧率解锁"/><TextBlock x:Name="FpsToggleStateText" Style="{StaticResource CaptionTextBlockStyle}"/></StackPanel>
-                                            <ToggleSwitch x:Name="FpsToggle" Grid.Column="1" OnContent="{x:Null}" OffContent="{x:Null}" Width="44" MinWidth="0"/>
+                                            
                                         </Grid>
                                         <NumberBox x:Name="FpsNumber" Header="目标帧率" Minimum="1" Maximum="1000" Value="120" SpinButtonPlacementMode="Compact"/>
                                         <Slider x:Name="FpsSlider" Minimum="1" Maximum="1000" Value="120" StepFrequency="1"/>
@@ -272,6 +282,30 @@
                     <ScrollViewer>
                         <StackPanel Spacing="12">
                             <TextBlock Text="设置" Style="{StaticResource TitleTextBlockStyle}"/>
+                            <TextBlock Text="常规" Style="{StaticResource BodyStrongTextBlockStyle}"/>
+                            <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="{ThemeResource ControlCornerRadius}" Padding="12">
+                                <Grid ColumnSpacing="8">
+                                    <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                    <TextBlock Text="关闭窗口时" VerticalAlignment="Center"/>
+                                    <DropDownButton x:Name="CloseBehaviorButton" Grid.Column="1" MinWidth="136" Height="32" Content="每次询问" HorizontalContentAlignment="Left" AutomationProperties.Name="关闭窗口时">
+                                        <DropDownButton.Flyout>
+                                            <MenuFlyout Placement="BottomEdgeAlignedRight" ShouldConstrainToRootBounds="True">
+                                                <MenuFlyout.MenuFlyoutPresenterStyle>
+                                                    <Style TargetType="MenuFlyoutPresenter">
+                                                        <Setter Property="Background" Value="{ThemeResource SolidBackgroundFillColorTertiaryBrush}"/>
+                                                        <Setter Property="BorderBrush" Value="{ThemeResource SurfaceStrokeColorFlyoutBrush}"/>
+                                                        <Setter Property="BorderThickness" Value="1"/>
+                                                        <Setter Property="CornerRadius" Value="{ThemeResource OverlayCornerRadius}"/>
+                                                    </Style>
+                                                </MenuFlyout.MenuFlyoutPresenterStyle>
+                                                <RadioMenuFlyoutItem x:Name="CloseAskItem" Text="每次询问" GroupName="CloseBehavior" Tag="ask" Click="OnCloseBehaviorChanged"/>
+                                                <RadioMenuFlyoutItem x:Name="CloseTrayItem" Text="收至托盘" GroupName="CloseBehavior" Tag="tray" Click="OnCloseBehaviorChanged"/>
+                                                <RadioMenuFlyoutItem x:Name="CloseExitItem" Text="退出程序" GroupName="CloseBehavior" Tag="exit" Click="OnCloseBehaviorChanged"/>
+                                            </MenuFlyout>
+                                        </DropDownButton.Flyout>
+                                    </DropDownButton>
+                                </Grid>
+                            </Border>
                             <TextBlock Text="更新" Style="{StaticResource BodyStrongTextBlockStyle}"/>
                             <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="{ThemeResource ControlCornerRadius}" Padding="12">
                                 <Grid ColumnSpacing="8">

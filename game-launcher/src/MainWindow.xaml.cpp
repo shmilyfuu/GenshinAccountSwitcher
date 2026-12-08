@@ -58,7 +58,7 @@ void MainWindow::OnLoaded(IInspectable const&,RoutedEventArgs const&){
         InitializeAccounts();
         auto rank=[&](auto const& s){return std::find(prefs.order.begin(),prefs.order.end(),s->profile.id)-prefs.order.begin();};
         std::stable_sort(sessions.begin(),sessions.end(),[&](auto const& a,auto const& b){return rank(a)<rank(b);});
-        Navigation().IsPaneOpen(prefs.paneOpen);RefreshSource();TestUpdates().IsOn(prefs.allowTestUpdates);AppVersion().Text(gas::kAppVersion);
+        Navigation().IsPaneOpen(prefs.paneOpen);RefreshCloseBehavior();RefreshSource();TestUpdates().IsOn(prefs.allowTestUpdates);AppVersion().Text(gas::kAppVersion);
         Navigation().ItemInvoked([this](auto const&,NavigationViewItemInvokedEventArgs const& e){
             if(syncing||closing||dialogOpen||installing||m_operationBusy||profileDragging)return;
             SaveArguments();
@@ -84,7 +84,26 @@ void MainWindow::OnLoaded(IInspectable const&,RoutedEventArgs const&){
         timer.Tick([this](auto const&,auto const&){Tick();});timer.Start();
         updateTimer=queue.CreateTimer();updateTimer.Interval(std::chrono::hours(1));updateTimer.IsRepeating(true);
         updateTimer.Tick([this](auto const&,auto const&){CheckAsync(false);});updateTimer.Start();
-        AppWindow().Closing([this](auto const&,auto const& e){if((installing||m_operationBusy||m_settlementRunning||dialogOpen)&&!handoff){e.Cancel(true);return;}EndProfileDrag();SaveWindowPlacement();if(trayAdded&&!exitRequested&&!handoff){e.Cancel(true);ShowWindow(Hwnd(),SW_HIDE);return;}RemoveTray();closing=true;m_appExiting=true;CloseFpsWorkerHandle();if(control&&control->CanCancel())control->Cancel();if(timer)timer.Stop();if(updateTimer)updateTimer.Stop();for(auto& s:sessions)s->stop();});
+        AppWindow().Closing([this](auto const&,auto const& e){
+            if(closing)return;
+            if((installing||m_operationBusy||m_settlementRunning||dialogOpen||closePromptPending)&&!handoff){e.Cancel(true);return;}
+            EndProfileDrag();SaveWindowPlacement();
+            if(!exitRequested&&!handoff){
+                if(prefs.closeBehavior==gas::CloseBehavior::Tray&&trayAdded){e.Cancel(true);ShowWindow(Hwnd(),SW_HIDE);return;}
+                if(prefs.closeBehavior==gas::CloseBehavior::Ask||prefs.closeBehavior==gas::CloseBehavior::Tray){
+                    e.Cancel(true);closePromptPending=true;dialogOpen=true;
+                    auto weak=get_weak();
+                    if(!DispatcherQueue().TryEnqueue([weak]{if(auto self=weak.get())self->PromptCloseAsync();})){
+                        closePromptPending=false;dialogOpen=false;
+                    }
+                    return;
+                }
+            }
+            RemoveTray();closing=true;m_appExiting=true;CloseFpsWorkerHandle();
+            if(control&&control->CanCancel())control->Cancel();
+            if(timer)timer.Stop();if(updateTimer)updateTimer.Stop();
+            for(auto& s:sessions)s->stop();
+        });
         if(!warnings.empty())SetProgress(warnings,-1);
         CheckAsync(false);
     }catch(...){syncing=false;SetProgress(L"加载配置失败："+Error(),-1);}
@@ -356,6 +375,46 @@ gas::updates::Progress MainWindow::Reporter(std::shared_ptr<gas::updates::Downlo
 }
 void MainWindow::OnCancelClick(IInspectable const&,RoutedEventArgs const&){if(control&&control->Cancel())SetProgress(L"正在取消…",-1);}
 void MainWindow::OnCheckClick(IInspectable const&,RoutedEventArgs const&){CheckAsync(true);}
+void MainWindow::RefreshCloseBehavior(){
+    const auto mode=prefs.closeBehavior;
+    CloseBehaviorButton().Content(box_value(mode==gas::CloseBehavior::Tray?L"收至托盘":mode==gas::CloseBehavior::Exit?L"退出程序":L"每次询问"));
+    CloseAskItem().IsChecked(mode==gas::CloseBehavior::Ask);
+    CloseTrayItem().IsChecked(mode==gas::CloseBehavior::Tray);
+    CloseExitItem().IsChecked(mode==gas::CloseBehavior::Exit);
+}
+void MainWindow::OnCloseBehaviorChanged(IInspectable const& sender,RoutedEventArgs const&){
+    if(initialized&&!syncing&&!closing&&!dialogOpen){
+        auto tag=unbox_value_or<hstring>(sender.as<RadioMenuFlyoutItem>().Tag(),hstring{});
+        prefs.closeBehavior=tag==L"tray"?gas::CloseBehavior::Tray:tag==L"exit"?gas::CloseBehavior::Exit:gas::CloseBehavior::Ask;
+        StorePrefs();
+    }
+    RefreshCloseBehavior();
+}
+fire_and_forget MainWindow::PromptCloseAsync(){
+    auto self=get_strong();
+    ContentDialogResult result=ContentDialogResult::None;
+    bool remember=false;
+    try{
+        RefreshState();
+        ContentDialog d;d.XamlRoot(Root().XamlRoot());d.Title(box_value(L"关闭游戏启动管理器"));
+        StackPanel panel;panel.Spacing(12);
+        TextBlock text;text.Text(trayAdded?L"请选择关闭窗口后的操作。收至托盘后，自动等待和后台功能将继续运行。":L"系统托盘当前不可用，可以退出程序或取消。");text.TextWrapping(TextWrapping::Wrap);
+        CheckBox check;check.Content(box_value(L"记住此设置"));
+        panel.Children().Append(text);panel.Children().Append(check);d.Content(panel);
+        d.PrimaryButtonText(L"收至托盘");d.SecondaryButtonText(L"退出程序");d.CloseButtonText(L"取消");
+        d.IsPrimaryButtonEnabled(trayAdded);d.DefaultButton(ContentDialogButton::Close);
+        result=co_await d.ShowAsync();remember=check.IsChecked().GetBoolean();
+    }catch(...){SetProgress(L"关闭选项显示失败："+Error(),-1);}
+    closePromptPending=false;dialogOpen=false;RefreshState();
+    if(closing||result==ContentDialogResult::None)co_return;
+    if(result==ContentDialogResult::Primary&&!trayAdded){SetProgress(L"系统托盘当前不可用",-1);co_return;}
+    if(remember){
+        prefs.closeBehavior=result==ContentDialogResult::Primary?gas::CloseBehavior::Tray:gas::CloseBehavior::Exit;
+        StorePrefs();RefreshCloseBehavior();
+    }
+    if(result==ContentDialogResult::Primary){SaveWindowPlacement();ShowWindow(Hwnd(),SW_HIDE);}
+    else if(result==ContentDialogResult::Secondary){exitRequested=true;PostMessageW(Hwnd(),WM_CLOSE,0,0);}
+}
 void MainWindow::RefreshSource(){const bool cnb=prefs.updateSource==gas::UpdateSource::CNB;DownloadSource().Content(box_value(cnb?L"CNB":L"GitHub"));GitHubSource().IsChecked(!cnb);CNBSource().IsChecked(cnb);}
 void MainWindow::OnSourceChanged(IInspectable const& sender,RoutedEventArgs const&){if(initialized&&!syncing&&!checking&&!installing&&!closing){auto tag=unbox_value_or<hstring>(sender.as<RadioMenuFlyoutItem>().Tag(),hstring{});prefs.updateSource=tag==L"CNB"?gas::UpdateSource::CNB:gas::UpdateSource::GitHub;offered.clear();StorePrefs();}RefreshSource();}
 void MainWindow::OnTestUpdatesToggled(IInspectable const&,RoutedEventArgs const&){if(initialized&&!syncing&&!checking&&!installing&&!closing){prefs.allowTestUpdates=TestUpdates().IsOn();offered.clear();StorePrefs();}}

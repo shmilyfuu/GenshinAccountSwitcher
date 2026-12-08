@@ -27,7 +27,7 @@ namespace winrt::GameLauncher::implementation
         HWND hwnd{};m_window.as<::IWindowNative>()->get_WindowHandle(&hwnd);
         BOOL dark=TRUE;DwmSetWindowAttribute(hwnd,DWMWA_USE_IMMERSIVE_DARK_MODE,&dark,sizeof(dark));
         const auto dpi=GetDpiForWindow(hwnd);
-        m_window.AppWindow().Resize({MulDiv(860,dpi,96),MulDiv(640,dpi,96)});
+        m_window.AppWindow().Resize({MulDiv(800,dpi,96),MulDiv(640,dpi,96)});
         gas::ShowAppWindow(m_window);
     }
     void App::OnRedirectedActivation(IInspectable const&,Microsoft::Windows::AppLifecycle::AppActivationArguments const&)
