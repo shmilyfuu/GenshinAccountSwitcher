@@ -12,6 +12,24 @@ using namespace winrt;
 using namespace Windows::Data::Json;
 namespace winrt::GameLauncher::implementation {
 namespace {constexpr UINT TrayMessage=WM_APP+41;constexpr UINT TrayId=1;constexpr UINT_PTR SubclassId=41;}
+int MainWindow::MinimumWindowWidth(HWND hwnd,bool paneOpen,UINT dpi) noexcept{
+    constexpr int contentWidth=400;
+    constexpr int expandedPaneWidth=168;
+    constexpr int compactPaneWidth=48;
+    const int clientWidth=MulDiv(contentWidth+(paneOpen?expandedPaneWidth:compactPaneWidth),dpi,96);
+    RECT rect{0,0,clientWidth,0};
+    if(AdjustWindowRectExForDpi(&rect,static_cast<DWORD>(GetWindowLongPtrW(hwnd,GWL_STYLE)),FALSE,
+        static_cast<DWORD>(GetWindowLongPtrW(hwnd,GWL_EXSTYLE)),dpi))
+        return rect.right-rect.left;
+    return clientWidth;
+}
+void MainWindow::EnsureMinimumWindowWidth(){
+    auto hwnd=Hwnd();
+    RECT rect{};if(IsZoomed(hwnd)||IsIconic(hwnd)||!GetWindowRect(hwnd,&rect))return;
+    const int width=MinimumWindowWidth(hwnd,Navigation().IsPaneOpen(),GetDpiForWindow(hwnd));
+    if(rect.right-rect.left<width)
+        SetWindowPos(hwnd,nullptr,0,0,width,rect.bottom-rect.top,SWP_NOMOVE|SWP_NOZORDER|SWP_NOACTIVATE);
+}
 void MainWindow::InitTray(){
     auto hwnd=Hwnd();
     taskbarCreated=RegisterWindowMessageW(L"TaskbarCreated");
@@ -79,7 +97,7 @@ LRESULT CALLBACK MainWindow::TraySubclass(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp
         if(msg==WM_EXITSIZEMOVE)self->SaveWindowPlacement();
         if(msg==WM_GETMINMAXINFO){
             auto result=DefSubclassProc(hwnd,msg,wp,lp);auto mm=reinterpret_cast<MINMAXINFO*>(lp);auto dpi=GetDpiForWindow(hwnd);
-            mm->ptMinTrackSize.x=MulDiv(740,dpi,96);mm->ptMinTrackSize.y=MulDiv(560,dpi,96);return result;
+            mm->ptMinTrackSize.x=MinimumWindowWidth(hwnd,self->Navigation().IsPaneOpen(),dpi);mm->ptMinTrackSize.y=MulDiv(560,dpi,96);return result;
         }
         if(msg==WM_NCDESTROY){self->RemoveTray();RemoveWindowSubclass(hwnd,TraySubclass,id);}
     }catch(...){}
@@ -98,7 +116,7 @@ void MainWindow::RestoreStartupPlacement(HWND hwnd) noexcept{
     try{
         auto path=gas::Data(gas::Root())/L"unified-window.json";gas::updates::RejectReparsePath(path);std::ifstream f(path,std::ios::binary);if(!f)return;
         std::string bytes((std::istreambuf_iterator<char>(f)),{});auto j=JsonObject::Parse(winrt::to_hstring(bytes));
-        auto dpi=GetDpiForWindow(hwnd);int x=(int)j.GetNamedNumber(L"x"),y=(int)j.GetNamedNumber(L"y"),w=std::clamp((int)j.GetNamedNumber(L"width"),MulDiv(740,dpi,96),8192),h=std::clamp((int)j.GetNamedNumber(L"height"),MulDiv(560,dpi,96),8192);
+        auto dpi=GetDpiForWindow(hwnd);const auto paneOpen=gas::LoadPreferences(gas::Root()).paneOpen;int x=(int)j.GetNamedNumber(L"x"),y=(int)j.GetNamedNumber(L"y"),w=std::clamp((int)j.GetNamedNumber(L"width"),MinimumWindowWidth(hwnd,paneOpen,dpi),8192),h=std::clamp((int)j.GetNamedNumber(L"height"),MulDiv(560,dpi,96),8192);
         RECT r{x,y,x+w,y+h};auto monitor=MonitorFromRect(&r,MONITOR_DEFAULTTONULL);if(!monitor)return;
         MONITORINFO mi{};mi.cbSize=sizeof(mi);if(!GetMonitorInfoW(monitor,&mi))return;
         w=std::min(w,static_cast<int>(mi.rcWork.right-mi.rcWork.left));h=std::min(h,static_cast<int>(mi.rcWork.bottom-mi.rcWork.top));

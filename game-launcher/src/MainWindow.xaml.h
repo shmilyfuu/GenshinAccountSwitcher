@@ -50,6 +50,8 @@ private:
     winrt::fire_and_forget PromptCloseAsync();
     UINT taskbarCreated{};
     void InitTray();
+    static int MinimumWindowWidth(HWND,bool,UINT) noexcept;
+    void EnsureMinimumWindowWidth();
     void RemoveTray() noexcept;
     void RestoreWindow();
     void TrayMenu();

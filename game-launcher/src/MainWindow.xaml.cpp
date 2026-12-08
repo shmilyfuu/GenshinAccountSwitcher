@@ -34,18 +34,29 @@ std::wstring Error(){
 }
 IconElement ExeIcon(fs::path const& path){
     SHFILEINFOW info{};
-    if(!SHGetFileInfoW(path.c_str(),0,&info,sizeof(info),SHGFI_ICON|SHGFI_SMALLICON)||!info.hIcon)return SymbolIcon(Symbol::Play);
+    if(!SHGetFileInfoW(path.c_str(),0,&info,sizeof(info),SHGFI_ICON|SHGFI_LARGEICON)||!info.hIcon)return SymbolIcon(Symbol::Play);
     struct IconGuard{HICON h;~IconGuard(){DestroyIcon(h);}} guard{info.hIcon};
     try{
         com_ptr<IWICImagingFactory> factory;check_hresult(CoCreateInstance(CLSID_WICImagingFactory,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(factory.put())));
         com_ptr<IWICBitmap> source;check_hresult(factory->CreateBitmapFromHICON(info.hIcon,source.put()));
+        constexpr UINT size=72;
+        constexpr double radius=12.0;
+        com_ptr<IWICBitmapScaler> scaler;check_hresult(factory->CreateBitmapScaler(scaler.put()));
+        check_hresult(scaler->Initialize(source.get(),size,size,WICBitmapInterpolationModeFant));
         com_ptr<IWICFormatConverter> converter;check_hresult(factory->CreateFormatConverter(converter.put()));
-        check_hresult(converter->Initialize(source.get(),GUID_WICPixelFormat32bppPBGRA,WICBitmapDitherTypeNone,nullptr,0,WICBitmapPaletteTypeCustom));
-        UINT width{},height{};check_hresult(converter->GetSize(&width,&height));if(!width||!height||width>256||height>256)return SymbolIcon(Symbol::Play);
-        Media::Imaging::WriteableBitmap bitmap((int)width,(int)height);
+        check_hresult(converter->Initialize(scaler.get(),GUID_WICPixelFormat32bppPBGRA,WICBitmapDitherTypeNone,nullptr,0,WICBitmapPaletteTypeCustom));
+        Media::Imaging::WriteableBitmap bitmap(size,size);
         auto access=bitmap.PixelBuffer().as<::Windows::Storage::Streams::IBufferByteAccess>();BYTE* pixels{};
-        check_hresult(access->Buffer(&pixels));check_hresult(converter->CopyPixels(nullptr,width*4,width*height*4,pixels));bitmap.Invalidate();
-        ImageIcon icon;icon.Source(bitmap);return icon;
+        check_hresult(access->Buffer(&pixels));check_hresult(converter->CopyPixels(nullptr,size*4,size*size*4,pixels));
+        for(UINT y=0;y<size;++y)for(UINT x=0;x<size;++x){
+            const double dx=std::max(0.0,std::abs(x+0.5-size/2.0)-(size/2.0-radius));
+            const double dy=std::max(0.0,std::abs(y+0.5-size/2.0)-(size/2.0-radius));
+            const double coverage=std::clamp(radius+0.5-std::hypot(dx,dy),0.0,1.0);
+            auto pixel=pixels+(y*size+x)*4;
+            for(unsigned channel=0;channel<4;++channel)pixel[channel]=static_cast<BYTE>(std::lround(pixel[channel]*coverage));
+        }
+        bitmap.Invalidate();
+        ImageIcon icon;icon.Width(36);icon.Height(36);icon.Source(bitmap);return icon;
     }catch(...){return SymbolIcon(Symbol::Play);}
 }
 }
@@ -73,7 +84,7 @@ void MainWindow::OnLoaded(IInspectable const&,RoutedEventArgs const&){
             auto tag=unbox_value_or<hstring>(item.Tag(),hstring{});if(tag.empty())return;
             for(auto& s:sessions)if(s->profile.id==W(tag)){Select(s.get());return;}
         });
-        Navigation().PaneOpened([this](auto const&,auto const&){if(!syncing){prefs.paneOpen=true;StorePrefs();}});
+        Navigation().PaneOpened([this](auto const&,auto const&){if(!syncing){prefs.paneOpen=true;EnsureMinimumWindowWidth();StorePrefs();}});
         Navigation().PaneClosed([this](auto const&,auto const&){if(!syncing){prefs.paneOpen=false;StorePrefs();}});
         InitTray();
         profileDragTimer=DispatcherQueue().CreateTimer();
@@ -232,7 +243,11 @@ void MainWindow::RebuildNav(){
     EndProfileDrag();
     auto items=Navigation().MenuItems();items.Clear();
     for(auto const& s:sessions){
-        NavigationViewItem item;item.Content(box_value(H(s->profile.name)));item.Tag(box_value(H(s->profile.id)));item.Icon(ExeIcon(s->profile.game));
+        NavigationViewItem item;item.Content(box_value(H(s->profile.name)));item.Tag(box_value(H(s->profile.id)));
+        item.Resources().Insert(box_value(L"NavigationViewItemOnLeftIconBoxHeight"),box_value(36.0));
+        item.Resources().Insert(box_value(L"NavigationViewItemOnLeftMinHeight"),box_value(48.0));
+        item.MinHeight(48);
+        item.Icon(ExeIcon(s->profile.game));
         auto id=s->profile.id;
         item.AddHandler(UIElement::PointerPressedEvent(),winrt::box_value(Input::PointerEventHandler([this,id](auto const&,Input::PointerRoutedEventArgs const& e){BeginProfileDrag(id,e);})),true);
         items.Append(item);
