@@ -94,16 +94,16 @@ void MainWindow::SaveWindowPlacement() noexcept{
         auto bytes=winrt::to_string(j.Stringify());std::ofstream f(tmp,std::ios::binary|std::ios::trunc);f.write(bytes.data(),bytes.size());f.close();if(f)MoveFileExW(tmp.c_str(),path.c_str(),MOVEFILE_REPLACE_EXISTING|MOVEFILE_WRITE_THROUGH);
     }catch(...){}
 }
-void MainWindow::RestoreWindowPlacement() noexcept{
+void MainWindow::RestoreStartupPlacement(HWND hwnd) noexcept{
     try{
-        auto path=gas::Data(root)/L"unified-window.json";gas::updates::RejectReparsePath(path);std::ifstream f(path,std::ios::binary);if(!f)return;
+        auto path=gas::Data(gas::Root())/L"unified-window.json";gas::updates::RejectReparsePath(path);std::ifstream f(path,std::ios::binary);if(!f)return;
         std::string bytes((std::istreambuf_iterator<char>(f)),{});auto j=JsonObject::Parse(winrt::to_hstring(bytes));
-        auto dpi=GetDpiForWindow(Hwnd());int x=(int)j.GetNamedNumber(L"x"),y=(int)j.GetNamedNumber(L"y"),w=std::clamp((int)j.GetNamedNumber(L"width"),MulDiv(740,dpi,96),8192),h=std::clamp((int)j.GetNamedNumber(L"height"),MulDiv(560,dpi,96),8192);
+        auto dpi=GetDpiForWindow(hwnd);int x=(int)j.GetNamedNumber(L"x"),y=(int)j.GetNamedNumber(L"y"),w=std::clamp((int)j.GetNamedNumber(L"width"),MulDiv(740,dpi,96),8192),h=std::clamp((int)j.GetNamedNumber(L"height"),MulDiv(560,dpi,96),8192);
         RECT r{x,y,x+w,y+h};auto monitor=MonitorFromRect(&r,MONITOR_DEFAULTTONULL);if(!monitor)return;
         MONITORINFO mi{};mi.cbSize=sizeof(mi);if(!GetMonitorInfoW(monitor,&mi))return;
         w=std::min(w,static_cast<int>(mi.rcWork.right-mi.rcWork.left));h=std::min(h,static_cast<int>(mi.rcWork.bottom-mi.rcWork.top));
         x=std::clamp(x,static_cast<int>(mi.rcWork.left),static_cast<int>(mi.rcWork.right-w));y=std::clamp(y,static_cast<int>(mi.rcWork.top),static_cast<int>(mi.rcWork.bottom-h));
-        SetWindowPos(Hwnd(),nullptr,x,y,w,h,SWP_NOZORDER|SWP_NOACTIVATE);
+        SetWindowPos(hwnd,nullptr,x,y,w,h,SWP_NOZORDER|SWP_NOACTIVATE);
     }catch(...){}
 }
 }

@@ -18,7 +18,7 @@
                         <Button Content="添加配置" Style="{StaticResource AccentButtonStyle}" HorizontalAlignment="Center" Click="OnAddClick"/>
                     </StackPanel>
                 </Grid>
-                <Grid x:Name="ProfilePage" MaxWidth="640" HorizontalAlignment="Stretch" Padding="20,16,20,12" RowSpacing="12" Visibility="Collapsed">
+                <Grid x:Name="ProfilePage" MaxWidth="580" HorizontalAlignment="Stretch" Padding="16,16,16,12" RowSpacing="12" Visibility="Collapsed">
                     <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
                     <Grid ColumnSpacing="8">
                         <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>

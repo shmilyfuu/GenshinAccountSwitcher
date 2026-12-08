@@ -6,6 +6,7 @@
 #include <dwmapi.h>
 #include <winrt/Microsoft.UI.Interop.h>
 #include "WindowIcon.h"
+#include "StartupDiagnostics.h"
 #pragma comment(lib,"Dwmapi.lib")
 namespace winrt::GameLauncher::implementation
 {
@@ -22,13 +23,22 @@ namespace winrt::GameLauncher::implementation
         }
         m_dispatcher=Microsoft::UI::Dispatching::DispatcherQueue::GetForCurrentThread();
         m_redirectedToken=instance.Activated({this,&App::OnRedirectedActivation});
+        gas::diagnostics::TraceStartup("App.main-window.create.begin");
+        try{
         m_window=winrt::make<MainWindow>();
         m_window.Title(L"游戏启动管理器");
         HWND hwnd{};m_window.as<::IWindowNative>()->get_WindowHandle(&hwnd);
         BOOL dark=TRUE;DwmSetWindowAttribute(hwnd,DWMWA_USE_IMMERSIVE_DARK_MODE,&dark,sizeof(dark));
+        BOOL cloak=TRUE;
+        const auto cloakResult=DwmSetWindowAttribute(hwnd,DWMWA_CLOAK,&cloak,sizeof(cloak));
+        if(FAILED(cloakResult))gas::diagnostics::TraceHresult("App.main-window.cloak",cloakResult,L"DWM cloak unavailable");
         const auto dpi=GetDpiForWindow(hwnd);
-        m_window.AppWindow().Resize({MulDiv(800,dpi,96),MulDiv(640,dpi,96)});
+        m_window.AppWindow().Resize({MulDiv(760,dpi,96),MulDiv(640,dpi,96)});
+        MainWindow::RestoreStartupPlacement(hwnd);
+        gas::diagnostics::TraceStartup("App.main-window.activate.begin");
         gas::ShowAppWindow(m_window);
+        gas::diagnostics::TraceStartup("App.main-window.activate.complete");
+        }catch(...){gas::diagnostics::TraceCurrentException("App.main-window.exception");throw;}
     }
     void App::OnRedirectedActivation(IInspectable const&,Microsoft::Windows::AppLifecycle::AppActivationArguments const&)
     {

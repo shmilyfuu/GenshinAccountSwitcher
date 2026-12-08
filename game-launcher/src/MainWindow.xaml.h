@@ -8,6 +8,7 @@
 namespace winrt::GameLauncher::implementation {
 struct MainWindow:MainWindowT<MainWindow>{
     MainWindow();
+    static void RestoreStartupPlacement(HWND) noexcept;
     void OnLoaded(IInspectable const&,Microsoft::UI::Xaml::RoutedEventArgs const&);
     void OnAddClick(IInspectable const&,Microsoft::UI::Xaml::RoutedEventArgs const&);
     void OnRenameClick(IInspectable const&,Microsoft::UI::Xaml::RoutedEventArgs const&);
@@ -53,7 +54,12 @@ private:
     void RestoreWindow();
     void TrayMenu();
     void SaveWindowPlacement() noexcept;
-    void RestoreWindowPlacement() noexcept;
+    void ScheduleStartupReveal(bool);
+    void RevealStartupWindow();
+    Microsoft::UI::Dispatching::DispatcherQueueTimer startupRevealTimer{nullptr};
+    winrt::event_token startupRenderingToken{};
+    bool startupRenderingSubscribed{},startupRevealPending{},startupCheckUpdates{};
+    unsigned startupRenderCount{};
     static LRESULT CALLBACK TraySubclass(HWND,UINT,WPARAM,LPARAM,UINT_PTR,DWORD_PTR);
     gas::AppCore m_core;
     gas::CurrentState m_currentState;

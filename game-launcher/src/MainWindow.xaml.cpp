@@ -4,6 +4,8 @@
 #include "MainWindow.g.cpp"
 #endif
 #include "component.h"
+#include "StartupDiagnostics.h"
+#include <dwmapi.h>
 #include <microsoft.ui.xaml.window.h>
 #include <commdlg.h>
 #include <shellapi.h>
@@ -52,6 +54,8 @@ MainWindow::MainWindow(){InitializeComponent();}
 HWND MainWindow::Hwnd(){HWND h{};Microsoft::UI::Xaml::Window window=*this;window.as<::IWindowNative>()->get_WindowHandle(&h);return h;}
 void MainWindow::OnLoaded(IInspectable const&,RoutedEventArgs const&){
     if(initialized)return;initialized=true;syncing=true;
+    gas::diagnostics::TraceStartup("MainWindow.loaded.begin");
+    bool loaded=false;
     try{
         root=gas::Root();gas::updates::CleanupFinishedUpdates(root);prefs=gas::LoadPreferences(root);
         std::wstring warnings;for(auto& p:gas::LoadProfiles(root,warnings)){if(p.frameworkName.empty()&&!gas::TargetRunning(p.game))try{auto migrated=p;gas::SaveProfile(root,migrated);p=std::move(migrated);if(p.shade&&shade::missing(gas::Injector(root,p).parent_path()).empty())try{gas::Log(root,p,gas::PrepareIni(root,p));}catch(...){gas::Log(root,p,L"ReShade.ini 检查失败："+Error());}}catch(...){warnings+=p.name+L" 框架目录迁移失败；";}AddSession(std::move(p));}
@@ -71,7 +75,7 @@ void MainWindow::OnLoaded(IInspectable const&,RoutedEventArgs const&){
         });
         Navigation().PaneOpened([this](auto const&,auto const&){if(!syncing){prefs.paneOpen=true;StorePrefs();}});
         Navigation().PaneClosed([this](auto const&,auto const&){if(!syncing){prefs.paneOpen=false;StorePrefs();}});
-        RestoreWindowPlacement();InitTray();
+        InitTray();
         profileDragTimer=DispatcherQueue().CreateTimer();
         profileDragTimer.Interval(std::chrono::milliseconds(16));profileDragTimer.IsRepeating(true);
         profileDragTimer.Tick([this](auto const&,auto const&){TrackProfileDrag();});
@@ -105,8 +109,39 @@ void MainWindow::OnLoaded(IInspectable const&,RoutedEventArgs const&){
             for(auto& s:sessions)s->stop();
         });
         if(!warnings.empty())SetProgress(warnings,-1);
-        CheckAsync(false);
-    }catch(...){syncing=false;SetProgress(L"加载配置失败："+Error(),-1);}
+        loaded=true;
+        gas::diagnostics::TraceStartup("MainWindow.loaded.complete");
+    }catch(...){gas::diagnostics::TraceCurrentException("MainWindow.loaded.exception");syncing=false;SetProgress(L"加载配置失败："+Error(),-1);}
+    ScheduleStartupReveal(loaded);
+}
+void MainWindow::ScheduleStartupReveal(bool checkUpdates){
+    startupRevealPending=true;startupCheckUpdates=checkUpdates;startupRenderCount=0;
+    try{
+        auto weak=get_weak();
+        startupRenderingToken=Microsoft::UI::Xaml::Media::CompositionTarget::Rendering([weak](auto const&,auto const&){
+            if(auto self=weak.get();self&&++self->startupRenderCount>=2)self->RevealStartupWindow();
+        });
+        startupRenderingSubscribed=true;
+        startupRevealTimer=DispatcherQueue().CreateTimer();
+        startupRevealTimer.Interval(std::chrono::milliseconds(1000));startupRevealTimer.IsRepeating(false);
+        startupRevealTimer.Tick([weak](auto const&,auto const&){if(auto self=weak.get())self->RevealStartupWindow();});
+        startupRevealTimer.Start();
+    }catch(...){gas::diagnostics::TraceCurrentException("MainWindow.reveal.schedule.exception");RevealStartupWindow();}
+}
+void MainWindow::RevealStartupWindow(){
+    if(!startupRevealPending)return;
+    startupRevealPending=false;
+    if(startupRevealTimer)startupRevealTimer.Stop();
+    if(startupRenderingSubscribed){
+        startupRenderingSubscribed=false;
+        try{Microsoft::UI::Xaml::Media::CompositionTarget::Rendering(startupRenderingToken);}catch(...){}
+    }
+    if(closing)return;
+    BOOL cloak=FALSE;
+    auto result=DwmSetWindowAttribute(Hwnd(),DWMWA_CLOAK,&cloak,sizeof(cloak));
+    if(FAILED(result))gas::diagnostics::TraceHresult("MainWindow.reveal.cloak",result,L"DWM uncloak failed");
+    gas::diagnostics::TraceStartup("MainWindow.reveal.complete");
+    if(startupCheckUpdates){auto weak=get_weak();DispatcherQueue().TryEnqueue([weak]{if(auto self=weak.get())self->CheckAsync(false);});}
 }
 std::wstring MainWindow::Browse(){
     wchar_t b[32768]{};OPENFILENAMEW o{};o.lStructSize=sizeof(o);o.hwndOwner=Hwnd();o.lpstrFile=b;o.nMaxFile=32768;
