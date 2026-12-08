@@ -23,6 +23,8 @@ struct MainWindow:MainWindowT<MainWindow>{
     void OnResourceClick(IInspectable const&,Microsoft::UI::Xaml::RoutedEventArgs const&);
     void OnLogsClick(IInspectable const&,Microsoft::UI::Xaml::RoutedEventArgs const&);
     void OnStartClick(IInspectable const&,Microsoft::UI::Xaml::RoutedEventArgs const&);
+    void OnSourceChanged(IInspectable const&,Microsoft::UI::Xaml::RoutedEventArgs const&);
+    void OnTestUpdatesToggled(IInspectable const&,Microsoft::UI::Xaml::RoutedEventArgs const&);
     void OnCheckClick(IInspectable const&,Microsoft::UI::Xaml::RoutedEventArgs const&);
     void OnDataClick(IInspectable const&,Microsoft::UI::Xaml::RoutedEventArgs const&);
     void OnCancelClick(IInspectable const&,Microsoft::UI::Xaml::RoutedEventArgs const&);
@@ -113,6 +115,8 @@ private:
     void ShowSettings();
     void RefreshFields();
     void RefreshState();
+    void RefreshSource();
+    std::wstring offered;
     void SaveArguments();
     bool Save(gas::Profile);
     void Tick();
@@ -124,6 +128,7 @@ private:
     winrt::fire_and_forget EditAsync(bool);
     winrt::fire_and_forget DeleteAsync();
     winrt::fire_and_forget CheckAsync(bool);
+    winrt::fire_and_forget UpdateAsync(gas::updates::Package);
     winrt::fire_and_forget InstallAsync();
 };
 }

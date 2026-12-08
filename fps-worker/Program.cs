@@ -22,7 +22,7 @@ internal static class Program
         {
             using var parent = Process.GetProcessById(parentId);
             var dataDirectory = Path.GetFullPath(
-                Path.Combine(AppContext.BaseDirectory, "..", "data"));
+                Path.Combine(AppContext.BaseDirectory, "..", "..", "data"));
             var configPath = Path.Combine(dataDirectory, "fps-settings.json");
             var statusPath = Path.Combine(dataDirectory, "fps-worker-status.json");
 

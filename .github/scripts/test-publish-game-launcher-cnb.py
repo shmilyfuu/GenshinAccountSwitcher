@@ -1,0 +1,75 @@
+import importlib.util
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+spec = importlib.util.spec_from_file_location("publisher", Path(__file__).with_name("publish-game-launcher-cnb.py"))
+publisher = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(publisher)
+
+
+class PublisherTests(unittest.TestCase):
+    def test_empty_assets(self):
+        self.assertEqual(publisher.asset_names({"assets": None}), set())
+        self.assertEqual(publisher.asset_names({}), set())
+        self.assertEqual(publisher.asset_names({"assets": []}), set())
+
+    def test_existing_assets(self):
+        self.assertEqual(publisher.asset_names({"assets": [{"name": "file.zip"}]}), {"file.zip"})
+        with self.assertRaises(RuntimeError):
+            publisher.asset_names({"assets": "invalid"})
+
+    def test_existing_release_with_null_assets(self):
+        data = {"id": "123", "tag_name": "game-launcher-v0.3.6-test.1",
+                "draft": False, "prerelease": True, "assets": None}
+        with patch.object(publisher, "find_release", return_value=data), \
+             patch.object(publisher, "api", return_value=data) as api, \
+             patch.object(publisher, "resolve_target") as resolve:
+            release = publisher.get_release(data["tag_name"], "test", True)
+            self.assertEqual(publisher.asset_names(release), set())
+            self.assertEqual(api.call_args.args[0], "GET")
+            resolve.assert_not_called()
+
+    def test_upload_then_confirmation_then_verify(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "file.sha256"
+            path.write_text("checksum")
+            events = []
+            def api(method, url, **kwargs):
+                events.append(kwargs["operation"])
+                if kwargs["operation"] == "asset upload URL":
+                    return {"upload_url": "https://api.cnb.cool/upload",
+                            "verify_url": "https://api.cnb.cool/confirm",
+                            "expires_in_sec": 10}
+                self.assertEqual(kwargs["params"], {"ttl": 0})
+            def curl(args, **kwargs):
+                events.append("PUT")
+                self.assertIn("PUT", args)
+                self.assertIn("Authorization: Bearer test-token", args)
+                return subprocess.CompletedProcess(args, 0, stdout="200 8 8 1", stderr="")
+            def verify(*args):
+                events.append("verify")
+            with patch.object(publisher, "TOKEN", "test-token"), \
+                 patch.object(publisher, "api", side_effect=api), \
+                 patch.object(publisher.subprocess, "run", side_effect=curl), \
+                 patch.object(publisher, "verify", side_effect=verify):
+                publisher.upload({"id": "123"}, "test", path)
+            self.assertEqual(events, ["asset upload URL", "PUT", "asset confirmation", "verify"])
+
+
+    def test_channel_tags(self):
+        self.assertEqual(publisher.channel_tag(False),"game-launcher")
+        self.assertEqual(publisher.channel_tag(True),"game-launcher-test")
+
+    def test_grouped_channel_retention(self):
+        records=[{"tag_name":"game-launcher-"+v,"draft":False,"prerelease":"-test." in v}
+                 for v in ["v0.3.6","v0.3.7","v0.3.8","v0.3.9","v0.3.9-test.1","v0.3.9-test.2","v0.3.9-test.9","v0.3.9-test.10"]]
+        self.assertEqual({r["tag_name"] for r in publisher.keep_recent(records)},
+                         {"game-launcher-"+v for v in ["v0.3.7","v0.3.8","v0.3.9","v0.3.9-test.2","v0.3.9-test.9","v0.3.9-test.10"]})
+        self.assertEqual(publisher.grouped_name("game-launcher-v0.3.9-test.10","GameLauncher-Windows-x64.zip"),"GameLauncher-v0.3.9-test.10-Windows-x64.zip")
+
+
+if __name__ == "__main__":
+    unittest.main()

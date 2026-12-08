@@ -218,11 +218,13 @@ namespace gas::updates
                 auto grouped=StringField(release,L"download_tag");
                 if(!grouped.empty())
                 {
-                    if(kind!=Kind::Manager)return {};
+                    if(kind==Kind::Shade){if(grouped!=L"openhoyoshade")return {};downloadTag=grouped;}
+                    else if(kind==Kind::Manager){
                     auto expected=tag.find(L"-test.")!=std::wstring::npos?L"game-launcher-test":L"game-launcher";
                     if(grouped!=expected&&grouped!=L"game-launcher")return {};
                     downloadTag=grouped;
                     name=L"GameLauncher-"+tag+L"-Windows-x64.zip";
+                    }else return {};
                 }
             }
             auto assets=ArrayField(release,L"assets");
@@ -469,9 +471,7 @@ namespace gas::updates
     std::optional<Package> FindPackage(Kind kind,std::wstring const& exactTag,bool allowTest,Progress const& progress,UpdateSource source,DownloadControl* control)
     {
         if(control)control->Check();
-        if(kind==Kind::Manager)throw std::runtime_error("unified-test-package-update");
-        // CNB currently mirrors the manager; OpenHoYoShade uses its upstream release.
-        if(kind!=Kind::Manager&&source==UpdateSource::CNB)source=UpdateSource::GitHub;
+        if(kind==Kind::Fps&&source==UpdateSource::CNB)source=UpdateSource::GitHub;
         const auto platform=Platform(source);
         if(progress)progress(L"正在检查 "+KindName(kind)+L" · "+platform,-1);
         try

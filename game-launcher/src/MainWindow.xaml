@@ -254,14 +254,36 @@
                                 <Grid ColumnSpacing="8">
                                     <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                                     <StackPanel Spacing="2"><TextBlock Text="游戏启动管理器"/><TextBlock x:Name="AppVersion" Style="{StaticResource CaptionTextBlockStyle}"/></StackPanel>
-                                    <Button x:Name="CheckButton" Grid.Column="1" Content="检查组件" Click="OnCheckClick"/>
+                                    <Button x:Name="CheckButton" Grid.Column="1" Content="检查更新" Click="OnCheckClick"/>
                                 </Grid>
                             </Border>
                             <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="{ThemeResource ControlCornerRadius}" Padding="12">
                                 <Grid ColumnSpacing="8">
                                     <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                                    <TextBlock Text="组件下载来源" VerticalAlignment="Center"/>
-                                    <TextBlock Grid.Column="1" Text="GitHub" VerticalAlignment="Center"/>
+                                    <TextBlock Text="下载来源" VerticalAlignment="Center"/>
+                                    <DropDownButton x:Name="DownloadSource" Grid.Column="1" Width="112" Height="32" Content="GitHub" HorizontalContentAlignment="Left" AutomationProperties.Name="下载来源">
+                                        <DropDownButton.Flyout>
+                                            <MenuFlyout Placement="BottomEdgeAlignedRight" ShouldConstrainToRootBounds="True">
+                                                <MenuFlyout.MenuFlyoutPresenterStyle>
+                                                    <Style TargetType="MenuFlyoutPresenter">
+                                                        <Setter Property="Background" Value="{ThemeResource SolidBackgroundFillColorTertiaryBrush}"/>
+                                                        <Setter Property="BorderBrush" Value="{ThemeResource SurfaceStrokeColorFlyoutBrush}"/>
+                                                        <Setter Property="BorderThickness" Value="1"/>
+                                                        <Setter Property="CornerRadius" Value="{ThemeResource OverlayCornerRadius}"/>
+                                                    </Style>
+                                                </MenuFlyout.MenuFlyoutPresenterStyle>
+                                                <RadioMenuFlyoutItem x:Name="GitHubSource" Text="GitHub" GroupName="DownloadSources" IsChecked="True" Tag="GitHub" Click="OnSourceChanged"/>
+                                                <RadioMenuFlyoutItem x:Name="CNBSource" Text="CNB" GroupName="DownloadSources" Tag="CNB" Click="OnSourceChanged"/>
+                                            </MenuFlyout>
+                                        </DropDownButton.Flyout>
+                                    </DropDownButton>
+                                </Grid>
+                            </Border>
+                            <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="{ThemeResource ControlCornerRadius}" Padding="12">
+                                <Grid ColumnSpacing="8">
+                                    <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                    <TextBlock Text="接收测试版更新" VerticalAlignment="Center"/>
+                                    <ToggleSwitch x:Name="TestUpdates" Grid.Column="1" MinWidth="0" VerticalAlignment="Center" Toggled="OnTestUpdatesToggled" AutomationProperties.Name="接收测试版更新"/>
                                 </Grid>
                             </Border>
                             <TextBlock Text="数据" Style="{StaticResource BodyStrongTextBlockStyle}"/>

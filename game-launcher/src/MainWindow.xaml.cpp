@@ -54,7 +54,7 @@ void MainWindow::OnLoaded(IInspectable const&,RoutedEventArgs const&){
         root=gas::Root();gas::updates::CleanupFinishedUpdates(root);prefs=gas::LoadPreferences(root);
         std::wstring warnings;for(auto& p:gas::LoadProfiles(root,warnings)){if(p.frameworkName.empty()&&!gas::TargetRunning(p.game))try{auto migrated=p;gas::SaveProfile(root,migrated);p=std::move(migrated);if(p.shade&&shade::missing(gas::Injector(root,p).parent_path()).empty())try{gas::Log(root,p,gas::PrepareIni(root,p));}catch(...){gas::Log(root,p,L"ReShade.ini 检查失败："+Error());}}catch(...){warnings+=p.name+L" 框架目录迁移失败；";}AddSession(std::move(p));}
         InitializeAccounts();
-        Navigation().IsPaneOpen(prefs.paneOpen);AppVersion().Text(gas::kAppVersion);
+        Navigation().IsPaneOpen(prefs.paneOpen);RefreshSource();TestUpdates().IsOn(prefs.allowTestUpdates);AppVersion().Text(gas::kAppVersion);
         Navigation().ItemInvoked([this](auto const&,NavigationViewItemInvokedEventArgs const& e){
             if(syncing||closing||dialogOpen||installing||m_operationBusy)return;
             SaveArguments();
@@ -132,7 +132,7 @@ void MainWindow::RefreshFields(){
     syncing=before;
 }
 void MainWindow::RefreshState(){
-    CheckButton().IsEnabled(!checking&&!installing&&!dialogOpen);
+    CheckButton().IsEnabled(!checking&&!installing&&!dialogOpen&&!m_operationBusy);DownloadSource().IsEnabled(!checking&&!installing&&!dialogOpen);TestUpdates().IsEnabled(!checking&&!installing&&!dialogOpen);
     Navigation().IsEnabled(!installing&&!m_operationBusy);
     if(!current)return;auto& s=*current;
     bool editable=!s.busy()&&!installing&&!dialogOpen&&!m_operationBusy;
@@ -245,15 +245,34 @@ gas::updates::Progress MainWindow::Reporter(std::shared_ptr<gas::updates::Downlo
 }
 void MainWindow::OnCancelClick(IInspectable const&,RoutedEventArgs const&){if(control&&control->Cancel())SetProgress(L"正在取消…",-1);}
 void MainWindow::OnCheckClick(IInspectable const&,RoutedEventArgs const&){CheckAsync(true);}
+void MainWindow::RefreshSource(){const bool cnb=prefs.updateSource==gas::UpdateSource::CNB;DownloadSource().Content(box_value(cnb?L"CNB":L"GitHub"));GitHubSource().IsChecked(!cnb);CNBSource().IsChecked(cnb);}
+void MainWindow::OnSourceChanged(IInspectable const& sender,RoutedEventArgs const&){if(initialized&&!syncing&&!checking&&!installing&&!closing){auto tag=unbox_value_or<hstring>(sender.as<RadioMenuFlyoutItem>().Tag(),hstring{});prefs.updateSource=tag==L"CNB"?gas::UpdateSource::CNB:gas::UpdateSource::GitHub;offered.clear();StorePrefs();}RefreshSource();}
+void MainWindow::OnTestUpdatesToggled(IInspectable const&,RoutedEventArgs const&){if(initialized&&!syncing&&!checking&&!installing&&!closing){prefs.allowTestUpdates=TestUpdates().IsOn();offered.clear();StorePrefs();}}
 fire_and_forget MainWindow::CheckAsync(bool manual){
-    auto self=get_strong();if(!initialized||checking||installing||closing||dialogOpen||m_operationBusy)co_return;
-    checking=true;auto c=std::make_shared<gas::updates::DownloadControl>();control=c;SetProgress(L"正在检查组件…",-1);RefreshState();
-    auto report=Reporter(c);std::optional<gas::updates::Package> shadePkg;std::wstring shadeError;
+    auto self=get_strong();if(!initialized||checking||installing||closing||dialogOpen||m_operationBusy||m_settlementRunning)co_return;
+    checking=true;auto c=std::make_shared<gas::updates::DownloadControl>();control=c;SetProgress(L"正在检查更新…",-1);RefreshState();
+    auto report=Reporter(c);auto source=prefs.updateSource;const bool allowTest=prefs.allowTestUpdates;std::optional<gas::updates::Package> app,shadePkg;std::wstring appError,shadeError;
     apartment_context ui;co_await resume_background();
-    try{shadePkg=gas::updates::FindPackage(gas::updates::Kind::Shade,{},false,report,gas::UpdateSource::GitHub,c.get());}catch(...){shadeError=Error();}
+    try{app=gas::updates::FindPackage(gas::updates::Kind::Manager,{},allowTest,report,source,c.get());}catch(...){appError=Error();}
+    if(!c->Cancelled())try{shadePkg=gas::updates::FindPackage(gas::updates::Kind::Shade,{},false,report,source,c.get());}catch(...){shadeError=Error();}
     co_await ui;checking=false;FinishProgress();if(closing||c->Cancelled()||m_operationBusy||dialogOpen)co_return;
     if(shadePkg)latestShade=shadePkg;
-    if(manual)co_await Dialog(L"检查组件",shadePkg?L"OpenHoYoShade 可用版本："+shadePkg->tag:L"OpenHoYoShade 版本检查失败："+shadeError);
+    bool newer=app&&gas::updates::CompareVersions(app->tag,gas::kAppVersion)>0;
+    std::wstring message=app?(newer?L"可用版本："+app->tag:L"管理器已是最新版本"):(appError.empty()?(allowTest?L"当前来源暂无可用版本":L"当前来源暂无正式版"):L"管理器版本检查失败："+appError);
+    message+=shadePkg?L"\nOpenHoYoShade 可用版本："+shadePkg->tag:L"\nOpenHoYoShade 版本检查失败："+shadeError;
+    if(newer&&!RunningOrLaunching()&&!dialogOpen&&(manual||offered!=app->tag)){
+        offered=app->tag;if(co_await Dialog(L"发现新版本",L"当前版本："+std::wstring(gas::kAppVersion)+L"\n"+message+L"\n更新完成后将重新启动管理器。",L"更新"))UpdateAsync(*app);
+    }else if(manual){if(newer)message+=L"\n请退出游戏后更新。";co_await Dialog(L"检查更新",message);}
+}
+fire_and_forget MainWindow::UpdateAsync(gas::updates::Package package){
+    auto self=get_strong();if(installing||checking||closing||RunningOrLaunching())co_return;
+    installing=true;for(auto& s:sessions)s->stop();auto c=std::make_shared<gas::updates::DownloadControl>();control=c;
+    auto report=Reporter(c);auto r=root;DWORD fpsPid=m_fpsWorkerProcess?GetProcessId(m_fpsWorkerProcess):0;SetProgress(L"正在准备更新…",-1);RefreshState();
+    bool prepared=false;std::wstring error;apartment_context ui;co_await resume_background();
+    try{prepared=gas::updates::PrepareManagerUpdate(package,r,fpsPid,report,c.get());}catch(...){error=Error();}
+    co_await ui;installing=false;
+    if(prepared){handoff=true;SetProgress(L"正在交接安装程序…",1);PostMessageW(Hwnd(),WM_CLOSE,0,0);co_return;}
+    for(auto& s:sessions)s->changeAuto();FinishProgress();if(!c->Cancelled()&&!closing)co_await Dialog(L"更新失败",error);
 }
 void MainWindow::OnInstallShade(IInspectable const&,RoutedEventArgs const&){InstallAsync();}
 fire_and_forget MainWindow::InstallAsync(){
@@ -269,10 +288,10 @@ fire_and_forget MainWindow::InstallAsync(){
     if(!target->profile.injector.empty()&&!(co_await Dialog(L"维护当前框架",L"安装目标："+gas::Injector(root,target->profile).parent_path().wstring(),L"继续")))co_return;
     if(closing||target->busy()||gas::TargetRunning(target->profile.game))co_return;
     installing=true;target->stop();
-    auto c=std::make_shared<gas::updates::DownloadControl>();control=c;auto report=Reporter(c);auto r=root;auto dir=gas::Injector(root,target->profile).parent_path();
+    auto c=std::make_shared<gas::updates::DownloadControl>();control=c;auto report=Reporter(c);auto r=root;auto dir=gas::Injector(root,target->profile).parent_path();auto source=prefs.updateSource;
     SetProgress(L"正在获取 OpenHoYoShade…",-1);RefreshState();
     shade::Result result{false,L"下载失败"};apartment_context ui;co_await resume_background();
-    try{auto p=gas::updates::FindPackage(gas::updates::Kind::Shade,{},false,report,gas::UpdateSource::GitHub,c.get());if(p)result=shade::install(r,dir,*p,report,c.get());}catch(...){result.detail=Error();}
+    try{auto p=gas::updates::FindPackage(gas::updates::Kind::Shade,{},false,report,source,c.get());if(p)result=shade::install(r,dir,*p,report,c.get());}catch(...){result.detail=Error();}
     co_await ui;installing=false;FinishProgress();
     if(result.ok){try{target->status=gas::PrepareIni(root,target->profile);result.detail+=L"\n"+target->status;}catch(...){target->status=L"ReShade.ini 检查失败："+Error();result.detail+=L"\n"+target->status;gas::Log(root,target->profile,target->status);}}
     target->changeAuto();RefreshFields();RefreshState();if(!c->Cancelled()&&!closing)co_await Dialog(result.ok?L"安装完成":L"安装失败",result.detail);

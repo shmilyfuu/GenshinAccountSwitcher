@@ -12,8 +12,9 @@ namespace winrt::GameLauncher::implementation
     App::App(){InitializeComponent();}
     winrt::fire_and_forget App::OnLaunched(Microsoft::UI::Xaml::LaunchActivatedEventArgs const&)
     {
+        if(gas::updates::IsApplyInvocation()){gas::updates::RunApplyWindow(m_window);co_return;}
         using Microsoft::Windows::AppLifecycle::AppInstance;
-        auto instance=AppInstance::FindOrRegisterForKey(L"shmilyfuu.UnifiedGameManager");
+        auto instance=AppInstance::FindOrRegisterForKey(L"shmilyfuu.GameLauncher");
         if(!instance.IsCurrent()){
             AllowSetForegroundWindow(instance.ProcessId());
             co_await instance.RedirectActivationToAsync(AppInstance::GetCurrent().GetActivatedEventArgs());
