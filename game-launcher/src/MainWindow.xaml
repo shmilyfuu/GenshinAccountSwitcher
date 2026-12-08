@@ -54,7 +54,7 @@
             <StackPanel Grid.Row="0" Spacing="8" Margin="0,0,0,8">
                 <TextBlock Text="账号管理" Style="{StaticResource BodyStrongTextBlockStyle}"/>
 
-                <Border Background="{ThemeResource ControlFillColorDefaultBrush}"
+                <Border x:Name="CurrentAccountPanel" Visibility="Collapsed" Background="{ThemeResource ControlFillColorDefaultBrush}"
                         BorderBrush="{ThemeResource ControlStrokeColorDefaultBrush}"
                         BorderThickness="1"
                         CornerRadius="{ThemeResource ControlCornerRadius}"
@@ -68,7 +68,6 @@
 
                         <StackPanel Spacing="2"
                                     VerticalAlignment="Center">
-                            <TextBlock Text="当前账号" Style="{StaticResource CaptionTextBlockStyle}"/>
                             <TextBlock x:Name="CurrentAccountText"
                                        Text="正在读取…"
                                        TextTrimming="CharacterEllipsis"
@@ -79,17 +78,6 @@
                                        Opacity="0.72" />
                         </StackPanel>
 
-                        <Border x:Name="CurrentAccountBadge"
-                                Grid.Column="1"
-                                Background="{ThemeResource SubtleFillColorSecondaryBrush}"
-                                CornerRadius="{ThemeResource ControlCornerRadius}"
-                                Padding="6,2"
-                                HorizontalAlignment="Right"
-                                VerticalAlignment="Center"
-                                Visibility="Collapsed">
-                            <TextBlock Text="当前账号" FontSize="11"
-                                       Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}"/>
-                        </Border>
                         <Button x:Name="AddButton"
                                 Grid.Column="1"
                                 Content="添加当前账号"

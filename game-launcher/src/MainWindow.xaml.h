@@ -84,6 +84,7 @@ private:
     Microsoft::UI::Xaml::Controls::GridViewItem BuildAccountItem(int);
     void UpdateAccountGridLayout();
     void RebuildAccounts();
+    void RefreshAccountMarkers();
     void UpdateButtonStates();
     bool IsInteractionBlocked() const;
     bool BackupCredential(gas::AccountProfile const&);

@@ -140,7 +140,7 @@ namespace winrt::GameLauncher::implementation {
             const bool currentSaved = m_currentState.accountIndex >= 0 &&
                 (m_currentState.matchKind == gas::CurrentMatchKind::ExactCredential ||
                  m_currentState.matchKind == gas::CurrentMatchKind::UniqueUidCredentialChanged);
-            CurrentAccountBadge().Visibility(currentSaved ? Visibility::Visible : Visibility::Collapsed);
+            CurrentAccountPanel().Visibility(currentSaved ? Visibility::Collapsed : Visibility::Visible);
 
             AccountCountText().Text(H(std::to_wstring(accounts.size()) + L" 个"));
             if (m_selectedIndex >= static_cast<int>(accounts.size())) m_selectedIndex = -1;
@@ -148,6 +148,7 @@ namespace winrt::GameLauncher::implementation {
                 m_selectedIndex = m_currentState.accountIndex;
 
             if (rebuildAccounts) RebuildAccounts();
+            else RefreshAccountMarkers();
 
             UpdateButtonStates();
             if (showRefreshStatus) SetStatus(L"状态已刷新。");
@@ -170,22 +171,45 @@ namespace winrt::GameLauncher::implementation {
         item.Margin(Thickness{ 4, 2, 4, 2 });
         item.Padding(Thickness{ 12, 4, 12, 4 });
 
-        StackPanel content;
-        content.Spacing(2);
+        Grid content;
+        content.ColumnSpacing(4);
+        content.RowSpacing(2);
         content.VerticalAlignment(VerticalAlignment::Center);
+        ColumnDefinition nameColumn; nameColumn.Width(GridLength{1,GridUnitType::Star});
+        ColumnDefinition badgeColumn; badgeColumn.Width(GridLength{1,GridUnitType::Auto});
+        content.ColumnDefinitions().Append(nameColumn);
+        content.ColumnDefinitions().Append(badgeColumn);
+        RowDefinition nameRow; nameRow.Height(GridLength{1,GridUnitType::Auto});
+        RowDefinition uidRow; uidRow.Height(GridLength{1,GridUnitType::Auto});
+        content.RowDefinitions().Append(nameRow);
+        content.RowDefinitions().Append(uidRow);
 
         TextBlock name;
         name.Text(H(account.name));
         name.FontSize(14);
         name.FontWeight(Windows::UI::Text::FontWeights::SemiBold());
         name.TextTrimming(TextTrimming::CharacterEllipsis);
+        name.VerticalAlignment(VerticalAlignment::Center);
         content.Children().Append(name);
+
+        auto badge = winrt::Microsoft::UI::Xaml::Markup::XamlReader::Load(LR"XAML(
+<Border xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        Background="{ThemeResource AccentFillColorDefaultBrush}"
+        CornerRadius="{ThemeResource ControlCornerRadius}"
+        Padding="5,1" VerticalAlignment="Center" Visibility="Collapsed">
+    <TextBlock Text="当前账号" FontSize="11" Foreground="{ThemeResource TextOnAccentFillColorPrimaryBrush}"/>
+</Border>
+)XAML").as<Border>();
+        Grid::SetColumn(badge,1);
+        content.Children().Append(badge);
 
         TextBlock uid;
         uid.Text(H(L"UID " + account.uid));
         uid.FontSize(12);
         uid.Opacity(0.62);
         uid.TextTrimming(TextTrimming::CharacterEllipsis);
+        Grid::SetRow(uid,1);
+        Grid::SetColumnSpan(uid,2);
         content.Children().Append(uid);
 
         item.Content(content);
@@ -217,8 +241,28 @@ namespace winrt::GameLauncher::implementation {
             AccountsList().Items().Append(BuildAccountItem(i));
 
         UpdateAccountGridLayout();
+        RefreshAccountMarkers();
         AccountsList().SelectedIndex(m_selectedIndex);
         m_rebuildingAccounts = false;
+    }
+
+    void MainWindow::RefreshAccountMarkers()
+    {
+        auto const kind=m_currentState.matchKind;
+        const int active=(kind==gas::CurrentMatchKind::ExactCredential ||
+            kind==gas::CurrentMatchKind::UniqueUidCredentialChanged) ? m_currentState.accountIndex : -1;
+        auto items=AccountsList().Items();
+        for(uint32_t i=0;i<items.Size();++i)
+        {
+            auto item=items.GetAt(i).try_as<GridViewItem>();
+            if(!item)continue;
+            auto grid=item.Content().try_as<Grid>();
+            if(!grid || grid.Children().Size()<2)continue;
+            auto badge=grid.Children().GetAt(1).try_as<Border>();
+            if(!badge)continue;
+            const auto visibility=static_cast<int>(i)==active?Visibility::Visible:Visibility::Collapsed;
+            if(badge.Visibility()!=visibility)badge.Visibility(visibility);
+        }
     }
 
     void MainWindow::OnAccountSelectionChanged(IInspectable const&, SelectionChangedEventArgs const&)
