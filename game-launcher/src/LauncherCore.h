@@ -4,7 +4,7 @@
 #include <vector>
 namespace gas {
 namespace fs=std::filesystem;
-inline constexpr wchar_t kAppVersion[]=L"v1.0.0-test.21";
+inline constexpr wchar_t kAppVersion[]=L"v1.0.0-test.22";
 inline constexpr double kGameIconSize=36.0;
 inline constexpr double kNavigationItemHeight=56.0;
 inline constexpr double kExpandedPaneWidth=188.0;

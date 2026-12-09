@@ -16,6 +16,7 @@
 #include <winrt/Microsoft.UI.Input.h>
 #include <algorithm>
 #include <cmath>
+#include <array>
 #include <objbase.h>
 #pragma comment(lib,"Comdlg32.lib")
 #pragma comment(lib,"Shell32.lib")
@@ -109,6 +110,36 @@ MainWindow::MainWindow(){
     InitializeComponent();
     ExtendsContentIntoTitleBar(true);
     SetTitleBar(AppTitleBar());
+    AppWindow().TitleBar().PreferredHeightOption(Microsoft::UI::Windowing::TitleBarHeightOption::Standard);
+    // The native caption area is measured in physical pixels. Keep its width
+    // reserved in XAML and update the interactive rectangle after layout.
+    AppTitleBar().LayoutUpdated([this,last=Windows::Graphics::RectInt32{},valid=false](auto const&,auto const&) mutable {
+        auto root=Root().XamlRoot();
+        if(!root)return;
+        const auto scale=root.RasterizationScale();
+        if(scale<=0)return;
+        auto titleBar=AppWindow().TitleBar();
+        const double inset=titleBar.RightInset()/scale;
+        if(inset>0&&std::abs(CaptionButtonInset().Width().Value-inset)>0.01){
+            CaptionButtonInset().Width(GridLength{inset,GridUnitType::Pixel});
+            return;
+        }
+        const double buttonWidth=SizeLockButton().ActualWidth();
+        const double buttonHeight=SizeLockButton().ActualHeight();
+        if(buttonWidth<=0||buttonHeight<=0)return;
+        auto bounds=SizeLockButton().TransformToVisual(Root()).TransformBounds(
+            Windows::Foundation::Rect{0,0,static_cast<float>(buttonWidth),static_cast<float>(buttonHeight)});
+        Windows::Graphics::RectInt32 rect{
+            static_cast<int32_t>(std::lround(bounds.X*scale)),
+            static_cast<int32_t>(std::lround(bounds.Y*scale)),
+            static_cast<int32_t>(std::lround(bounds.Width*scale)),
+            static_cast<int32_t>(std::lround(bounds.Height*scale))};
+        if(valid&&rect.X==last.X&&rect.Y==last.Y&&rect.Width==last.Width&&rect.Height==last.Height)return;
+        std::array<Windows::Graphics::RectInt32,1> regions{rect};
+        Microsoft::UI::Input::InputNonClientPointerSource::GetForWindowId(AppWindow().Id())
+            .SetRegionRects(Microsoft::UI::Input::NonClientRegionKind::Passthrough,regions);
+        last=rect;valid=true;
+    });
     Navigation().OpenPaneLength(gas::kExpandedPaneWidth);
     Navigation().CompactPaneLength(gas::kCompactPaneWidth);
     auto resources=Navigation().Resources();

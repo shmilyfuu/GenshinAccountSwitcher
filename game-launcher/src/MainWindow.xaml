@@ -95,16 +95,26 @@
             </Style>
         </Grid.Resources>
         <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="40"/></Grid.RowDefinitions>
-        <TitleBar x:Name="AppTitleBar" Title="游戏启动管理器">
-            <TitleBar.IconSource>
-                <BitmapIconSource UriSource="ms-appx:///Assets/AppIcon.png" ShowAsMonochrome="False"/>
-            </TitleBar.IconSource>
-            <TitleBar.RightHeader>
-                <ToggleButton x:Name="SizeLockButton" Width="32" Height="28" MinWidth="0" MinHeight="0" Padding="0" VerticalAlignment="Center" HorizontalContentAlignment="Center" VerticalContentAlignment="Center" Click="OnSizeLockClick" AutomationProperties.Name="锁定窗口大小" ToolTipService.ToolTip="锁定窗口大小">
-                    <FontIcon x:Name="SizeLockIcon" Glyph="&#xE785;" FontSize="12"/>
-                </ToggleButton>
-            </TitleBar.RightHeader>
-        </TitleBar>
+        <Grid x:Name="AppTitleBar" Height="32" Background="{ThemeResource ApplicationPageBackgroundThemeBrush}">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto"/>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="46"/>
+                <ColumnDefinition x:Name="CaptionButtonInset" Width="138"/>
+            </Grid.ColumnDefinitions>
+            <Image Source="ms-appx:///Assets/AppIcon.png" Width="16" Height="16" Margin="12,0,12,0" VerticalAlignment="Center"/>
+            <TextBlock Grid.Column="1" Text="游戏启动管理器" FontSize="12" VerticalAlignment="Center" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"/>
+            <ToggleButton x:Name="SizeLockButton" Grid.Column="2" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" MinWidth="0" MinHeight="0" Padding="0" BorderThickness="0" CornerRadius="0" Background="Transparent" HorizontalContentAlignment="Center" VerticalContentAlignment="Center" Click="OnSizeLockClick" AutomationProperties.Name="锁定窗口大小" ToolTipService.ToolTip="锁定窗口大小">
+                <ToggleButton.Resources>
+                    <SolidColorBrush x:Key="ToggleButtonBackgroundChecked" Color="Transparent"/>
+                    <SolidColorBrush x:Key="ToggleButtonBackgroundCheckedPointerOver" Color="#20FFFFFF"/>
+                    <SolidColorBrush x:Key="ToggleButtonBackgroundCheckedPressed" Color="#12FFFFFF"/>
+                    <SolidColorBrush x:Key="ToggleButtonBackgroundPointerOver" Color="#20FFFFFF"/>
+                    <SolidColorBrush x:Key="ToggleButtonBackgroundPressed" Color="#12FFFFFF"/>
+                </ToggleButton.Resources>
+                <FontIcon x:Name="SizeLockIcon" Glyph="&#xE785;" FontSize="12" Foreground="{ThemeResource TextFillColorPrimaryBrush}"/>
+            </ToggleButton>
+        </Grid>
         <NavigationView Grid.Row="1" x:Name="Navigation" PaneDisplayMode="Left"
             IsBackButtonVisible="Collapsed" IsSettingsVisible="True" IsPaneToggleButtonVisible="True"
             IsTitleBarAutoPaddingEnabled="False">
