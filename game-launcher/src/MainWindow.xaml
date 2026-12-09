@@ -9,7 +9,72 @@
             <Thickness x:Key="PageHorizontalInsets">24,0,24,0</Thickness>
             <Thickness x:Key="ScrollContentOffset">24,0,0,0</Thickness>
             <Thickness x:Key="CardInsets">16,12,16,12</Thickness>
-            <Thickness x:Key="ExpanderContentInsets">48,12,16,16</Thickness>
+            <Thickness x:Key="ExpanderContentInsets">52,12,16,16</Thickness>
+            <Style x:Key="PageHeadingTextStyle" TargetType="TextBlock" BasedOn="{StaticResource TitleTextBlockStyle}">
+                <Setter Property="FontSize" Value="28"/>
+                <Setter Property="FontWeight" Value="SemiBold"/>
+                <Setter Property="LineHeight" Value="36"/>
+                <Setter Property="LineStackingStrategy" Value="BlockLineHeight"/>
+            </Style>
+            <Style x:Key="SectionHeadingTextStyle" TargetType="TextBlock" BasedOn="{StaticResource BodyStrongTextBlockStyle}">
+                <Setter Property="FontSize" Value="15"/>
+                <Setter Property="FontWeight" Value="SemiBold"/>
+                <Setter Property="LineHeight" Value="20"/>
+                <Setter Property="LineStackingStrategy" Value="BlockLineHeight"/>
+            </Style>
+            <Style x:Key="CardTitleTextStyle" TargetType="TextBlock" BasedOn="{StaticResource BodyStrongTextBlockStyle}">
+                <Setter Property="FontSize" Value="15"/>
+                <Setter Property="FontWeight" Value="SemiBold"/>
+                <Setter Property="LineHeight" Value="20"/>
+                <Setter Property="LineStackingStrategy" Value="BlockLineHeight"/>
+                <Setter Property="TextWrapping" Value="NoWrap"/>
+                <Setter Property="TextTrimming" Value="CharacterEllipsis"/>
+            </Style>
+            <Style x:Key="CardCaptionTextStyle" TargetType="TextBlock" BasedOn="{StaticResource CaptionTextBlockStyle}">
+                <Setter Property="FontSize" Value="12"/>
+                <Setter Property="FontWeight" Value="Normal"/>
+                <Setter Property="LineHeight" Value="16"/>
+                <Setter Property="LineStackingStrategy" Value="BlockLineHeight"/>
+                <Setter Property="Foreground" Value="{ThemeResource TextFillColorSecondaryBrush}"/>
+            </Style>
+            <Style x:Key="AccountNameTextStyle" TargetType="TextBlock" BasedOn="{StaticResource BodyStrongTextBlockStyle}">
+                <Setter Property="FontSize" Value="14"/>
+                <Setter Property="FontWeight" Value="SemiBold"/>
+                <Setter Property="LineHeight" Value="20"/>
+                <Setter Property="LineStackingStrategy" Value="BlockLineHeight"/>
+                <Setter Property="TextTrimming" Value="CharacterEllipsis"/>
+            </Style>
+            <Style x:Key="ConfigIconBoxStyle" TargetType="Grid">
+                <Setter Property="Width" Value="24"/>
+                <Setter Property="Height" Value="24"/>
+                <Setter Property="HorizontalAlignment" Value="Center"/>
+                <Setter Property="VerticalAlignment" Value="Center"/>
+            </Style>
+            <Style x:Key="ConfigIconStyle" TargetType="FontIcon">
+                <Setter Property="FontSize" Value="20"/>
+                <Setter Property="HorizontalAlignment" Value="Center"/>
+                <Setter Property="VerticalAlignment" Value="Center"/>
+            </Style>
+            <Style x:Key="StatusTextStyle" TargetType="TextBlock" BasedOn="{StaticResource CaptionTextBlockStyle}">
+                <Setter Property="FontSize" Value="12"/>
+                <Setter Property="FontWeight" Value="Normal"/>
+                <Setter Property="LineHeight" Value="16"/>
+                <Setter Property="LineStackingStrategy" Value="BlockLineHeight"/>
+                <Setter Property="VerticalAlignment" Value="Center"/>
+            </Style>
+            <Style x:Key="StatusButtonStyle" TargetType="Button">
+                <Setter Property="Height" Value="32"/>
+                <Setter Property="MinHeight" Value="0"/>
+                <Setter Property="MinWidth" Value="0"/>
+                <Setter Property="Padding" Value="8,0"/>
+                <Setter Property="Background" Value="Transparent"/>
+                <Setter Property="BorderThickness" Value="0"/>
+                <Setter Property="FontSize" Value="12"/>
+                <Setter Property="FontWeight" Value="Normal"/>
+                <Setter Property="HorizontalContentAlignment" Value="Center"/>
+                <Setter Property="VerticalContentAlignment" Value="Center"/>
+                <Setter Property="VerticalAlignment" Value="Center"/>
+            </Style>
             <Style x:Key="SettingsCardSurface" TargetType="Border">
                 <Setter Property="Background" Value="{ThemeResource CardBackgroundFillColorDefaultBrush}"/>
                 <Setter Property="BorderBrush" Value="{ThemeResource CardStrokeColorDefaultBrush}"/>
@@ -49,7 +114,7 @@
                     <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
                     <Grid ColumnSpacing="8" Margin="{StaticResource PageHorizontalInsets}">
                         <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                        <TextBlock x:Name="ProfileTitle" Style="{StaticResource TitleTextBlockStyle}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+                        <TextBlock x:Name="ProfileTitle" Style="{StaticResource PageHeadingTextStyle}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
                         <Button x:Name="ProfileMenu" Grid.Column="1" Width="32" Height="32" Padding="0" AutomationProperties.Name="配置操作">
                             <FontIcon Glyph="&#xE712;"/>
                             <Button.Flyout><MenuFlyout Placement="BottomEdgeAlignedRight" ShouldConstrainToRootBounds="True">
@@ -118,7 +183,7 @@
                         <ColumnDefinition Width="Auto" />
                     </Grid.ColumnDefinitions>
                     <TextBlock Text="已保存账号"
-                               Style="{StaticResource BodyStrongTextBlockStyle}" />
+                               Style="{StaticResource SectionHeadingTextStyle}" />
                     <TextBlock Grid.Column="1"
                                x:Name="AccountCountText"
                                Text="0 个"
@@ -146,18 +211,20 @@
                 </GridView>
             </Grid>
             </Grid>
-                            <TextBlock Text="启动配置" Style="{StaticResource BodyStrongTextBlockStyle}" Margin="0,4,0,0"/>
+                            <TextBlock Text="启动配置" Style="{StaticResource SectionHeadingTextStyle}" Margin="0,4,0,0"/>
                         <Border Style="{StaticResource SettingsCardSurface}">
                             <StackPanel>
                             <Grid ColumnSpacing="8" MinHeight="64" Padding="0,0,16,0">
                                 <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="0"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                                <Button Tag="Launch" Click="OnProfileSectionClick" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" VerticalAlignment="Stretch" Background="Transparent" BorderThickness="0" Padding="16,12,0,12" AutomationProperties.Name="游戏程序">
-                                    <Grid ColumnSpacing="12">
-                                        <Grid.ColumnDefinitions><ColumnDefinition Width="20"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-                                        <FontIcon Glyph="&#xE7F4;" FontSize="20" VerticalAlignment="Center"/>
+                                <Button Tag="Launch" Click="OnProfileSectionClick" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Center" VerticalAlignment="Stretch" Background="Transparent" BorderThickness="0" Padding="16,12,0,12" AutomationProperties.Name="游戏程序">
+                                    <Grid ColumnSpacing="12" VerticalAlignment="Center">
+                                        <Grid.ColumnDefinitions><ColumnDefinition Width="24"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                                        <Grid Style="{StaticResource ConfigIconBoxStyle}">
+                                            <FontIcon Glyph="&#xE7F4;" Style="{StaticResource ConfigIconStyle}"/>
+                                        </Grid>
                                         <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
-                                            <TextBlock Text="游戏程序" Style="{StaticResource BodyStrongTextBlockStyle}"/>
-                                            <TextBlock x:Name="LaunchSummary" Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"/>
+                                            <TextBlock Text="游戏程序" Style="{StaticResource CardTitleTextStyle}"/>
+                                            <TextBlock x:Name="LaunchSummary" Style="{StaticResource CardCaptionTextStyle}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"/>
                                         </StackPanel>
                                     </Grid>
                                 </Button>
@@ -199,13 +266,15 @@
                             <StackPanel>
                             <Grid ColumnSpacing="8" MinHeight="64" Padding="0,0,16,0">
                                 <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                                <Button Tag="Shade" Click="OnProfileSectionClick" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" VerticalAlignment="Stretch" Background="Transparent" BorderThickness="0" Padding="16,12,0,12" AutomationProperties.Name="ReShade">
-                                    <Grid ColumnSpacing="12">
-                                        <Grid.ColumnDefinitions><ColumnDefinition Width="20"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-                                        <FontIcon Glyph="&#xE790;" FontSize="20" VerticalAlignment="Center"/>
+                                <Button Tag="Shade" Click="OnProfileSectionClick" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Center" VerticalAlignment="Stretch" Background="Transparent" BorderThickness="0" Padding="16,12,0,12" AutomationProperties.Name="ReShade">
+                                    <Grid ColumnSpacing="12" VerticalAlignment="Center">
+                                        <Grid.ColumnDefinitions><ColumnDefinition Width="24"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                                        <Grid Style="{StaticResource ConfigIconBoxStyle}">
+                                            <FontIcon Glyph="&#xE790;" Style="{StaticResource ConfigIconStyle}"/>
+                                        </Grid>
                                         <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
-                                            <TextBlock Text="ReShade" Style="{StaticResource BodyStrongTextBlockStyle}"/>
-                                            <TextBlock x:Name="ShadeVersion" Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"/>
+                                            <TextBlock Text="ReShade" Style="{StaticResource CardTitleTextStyle}"/>
+                                            <TextBlock x:Name="ShadeVersion" Style="{StaticResource CardCaptionTextStyle}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"/>
                                         </StackPanel>
                                     </Grid>
                                 </Button>
@@ -271,13 +340,15 @@
                             <StackPanel>
                             <Grid ColumnSpacing="8" MinHeight="64" Padding="0,0,16,0">
                                 <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                                <Button Tag="Fps" Click="OnProfileSectionClick" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" VerticalAlignment="Stretch" Background="Transparent" BorderThickness="0" Padding="16,12,0,12" AutomationProperties.Name="帧率解锁">
-                                    <Grid ColumnSpacing="12">
-                                        <Grid.ColumnDefinitions><ColumnDefinition Width="20"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-                                        <FontIcon Glyph="&#xE9D9;" FontSize="20" VerticalAlignment="Center"/>
+                                <Button Tag="Fps" Click="OnProfileSectionClick" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Center" VerticalAlignment="Stretch" Background="Transparent" BorderThickness="0" Padding="16,12,0,12" AutomationProperties.Name="帧率解锁">
+                                    <Grid ColumnSpacing="12" VerticalAlignment="Center">
+                                        <Grid.ColumnDefinitions><ColumnDefinition Width="24"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                                        <Grid Style="{StaticResource ConfigIconBoxStyle}">
+                                            <FontIcon Glyph="&#xE9D9;" Style="{StaticResource ConfigIconStyle}"/>
+                                        </Grid>
                                         <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
-                                            <TextBlock Text="帧率解锁" Style="{StaticResource BodyStrongTextBlockStyle}"/>
-                                            <TextBlock x:Name="FpsToggleStateText" Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"/>
+                                            <TextBlock Text="帧率解锁" Style="{StaticResource CardTitleTextStyle}"/>
+                                            <TextBlock x:Name="FpsToggleStateText" Style="{StaticResource CardCaptionTextStyle}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"/>
                                         </StackPanel>
                                     </Grid>
                                 </Button>
@@ -311,10 +382,10 @@
                 </Grid>
                 <Grid x:Name="SettingsPage" HorizontalAlignment="Stretch" Padding="{StaticResource PageVerticalInsets}" RowSpacing="12" Visibility="Collapsed">
                     <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
-                    <TextBlock Text="设置" Style="{StaticResource TitleTextBlockStyle}" Margin="{StaticResource PageHorizontalInsets}"/>
+                    <TextBlock Text="设置" Style="{StaticResource PageHeadingTextStyle}" Margin="{StaticResource PageHorizontalInsets}"/>
                     <ScrollViewer x:Name="SettingsScroll" Grid.Row="1" Margin="0,0,4,0" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" HorizontalContentAlignment="Left">
                         <StackPanel x:Name="SettingsScrollContent" Spacing="8" HorizontalAlignment="Left" Margin="{StaticResource ScrollContentOffset}">
-                            <TextBlock Text="常规" Style="{StaticResource BodyStrongTextBlockStyle}"/>
+                            <TextBlock Text="常规" Style="{StaticResource SectionHeadingTextStyle}"/>
                             <Border Style="{StaticResource SettingsCardSurface}" Padding="{StaticResource CardInsets}" MinHeight="64">
                                 <Grid ColumnSpacing="8">
                                     <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
@@ -338,7 +409,7 @@
                                     </DropDownButton>
                                 </Grid>
                             </Border>
-                            <TextBlock Text="更新" Style="{StaticResource BodyStrongTextBlockStyle}" Margin="0,4,0,0"/>
+                            <TextBlock Text="更新" Style="{StaticResource SectionHeadingTextStyle}" Margin="0,4,0,0"/>
                             <Border Style="{StaticResource SettingsCardSurface}" Padding="{StaticResource CardInsets}" MinHeight="64">
                                 <Grid ColumnSpacing="8">
                                     <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
@@ -375,7 +446,7 @@
                                     <ToggleSwitch x:Name="TestUpdates" Grid.Column="1" MinWidth="0" VerticalAlignment="Center" Toggled="OnTestUpdatesToggled" AutomationProperties.Name="接收测试版更新"/>
                                 </Grid>
                             </Border>
-                            <TextBlock Text="数据" Style="{StaticResource BodyStrongTextBlockStyle}" Margin="0,4,0,0"/>
+                            <TextBlock Text="数据" Style="{StaticResource SectionHeadingTextStyle}" Margin="0,4,0,0"/>
                             <Border Style="{StaticResource SettingsCardSurface}" Padding="{StaticResource CardInsets}" MinHeight="56">
                                 <Button Content="打开数据目录" Click="OnDataClick" HorizontalAlignment="Left"/>
                             </Border>
@@ -385,7 +456,7 @@
             </Grid>
         </NavigationView>
         <Border Grid.Row="1" BorderThickness="0,1,0,0" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}">
-            <Grid x:Name="ProgressPanel" Padding="16,0" ColumnSpacing="8" VerticalAlignment="Stretch">
+            <Grid x:Name="ProgressPanel" Padding="16,0,24,0" ColumnSpacing="8" VerticalAlignment="Stretch">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="Auto"/>
                     <ColumnDefinition Width="*"/>
@@ -395,13 +466,13 @@
                     <ColumnDefinition Width="Auto"/>
                 </Grid.ColumnDefinitions>
                 <ProgressRing x:Name="StatusSpinner" Width="14" Height="14" IsActive="False" Visibility="Collapsed" VerticalAlignment="Center"/>
-                <TextBlock x:Name="ProgressText" Grid.Column="1" Text="就绪" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+                <TextBlock x:Name="ProgressText" Grid.Column="1" Text="就绪" Style="{StaticResource StatusTextStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
                 <ProgressBar x:Name="Progress" Grid.Column="2" Width="100" Height="4" Minimum="0" Maximum="100" IsIndeterminate="False" Visibility="Collapsed" VerticalAlignment="Center"/>
-                <TextBlock x:Name="ProgressPercent" Grid.Column="3" MinWidth="32" FontSize="12" TextAlignment="Right" VerticalAlignment="Center" Visibility="Collapsed"/>
-                <Button x:Name="CancelButton" Grid.Column="4" Width="32" Height="32" Padding="0" Background="Transparent" BorderThickness="0" VerticalAlignment="Center" Visibility="Collapsed" AutomationProperties.Name="取消" ToolTipService.ToolTip="取消" Click="OnCancelClick">
+                <TextBlock x:Name="ProgressPercent" Grid.Column="3" MinWidth="32" Style="{StaticResource StatusTextStyle}" TextAlignment="Right" VerticalAlignment="Center" Visibility="Collapsed"/>
+                <Button x:Name="CancelButton" Grid.Column="4" Style="{StaticResource StatusButtonStyle}" Width="32" Padding="0" Visibility="Collapsed" AutomationProperties.Name="取消" ToolTipService.ToolTip="取消" Click="OnCancelClick">
                     <FontIcon Glyph="&#xE711;" FontSize="12"/>
                 </Button>
-                <Button x:Name="LogsButton" Grid.Column="5" Height="32" Padding="8,0" Background="Transparent" BorderThickness="0" VerticalAlignment="Center" Visibility="Collapsed" Click="OnLogsClick" AutomationProperties.Name="查看日志" ToolTipService.ToolTip="查看日志"><TextBlock Text="查看日志" FontSize="12"/></Button>
+                <Button x:Name="LogsButton" Grid.Column="5" Style="{StaticResource StatusButtonStyle}" Visibility="Collapsed" Click="OnLogsClick" AutomationProperties.Name="查看日志" ToolTipService.ToolTip="查看日志" Content="查看日志"/>
             </Grid>
         </Border>
         <Canvas Grid.RowSpan="2" IsHitTestVisible="False">

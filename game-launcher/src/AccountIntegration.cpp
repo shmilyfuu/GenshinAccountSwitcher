@@ -188,9 +188,7 @@ namespace winrt::GameLauncher::implementation {
 
         TextBlock name;
         name.Text(H(account.name));
-        name.FontSize(14);
-        name.FontWeight(Windows::UI::Text::FontWeights::SemiBold());
-        name.TextTrimming(TextTrimming::CharacterEllipsis);
+        name.Style(Root().Resources().Lookup(box_value(L"AccountNameTextStyle")).as<Style>());
         name.VerticalAlignment(VerticalAlignment::Center);
         content.Children().Append(name);
 
@@ -199,7 +197,7 @@ namespace winrt::GameLauncher::implementation {
         Background="{ThemeResource AccentFillColorDefaultBrush}"
         CornerRadius="{ThemeResource ControlCornerRadius}"
         Padding="5,1" VerticalAlignment="Center" Visibility="Collapsed">
-    <TextBlock Text="当前账号" FontSize="11" Foreground="{ThemeResource TextOnAccentFillColorPrimaryBrush}"/>
+    <TextBlock Text="当前账号" FontSize="11" FontWeight="SemiBold" LineHeight="14" LineStackingStrategy="BlockLineHeight" VerticalAlignment="Center" Foreground="{ThemeResource TextOnAccentFillColorPrimaryBrush}"/>
 </Border>
 )XAML").as<Border>();
         Grid::SetColumn(badge,1);
@@ -208,8 +206,7 @@ namespace winrt::GameLauncher::implementation {
 
         TextBlock uid;
         uid.Text(H(L"UID " + account.uid));
-        uid.FontSize(12);
-        uid.Opacity(0.62);
+        uid.Style(Root().Resources().Lookup(box_value(L"CardCaptionTextStyle")).as<Style>());
         uid.TextTrimming(TextTrimming::CharacterEllipsis);
         Grid::SetRow(uid,1);
         content.Children().Append(uid);
