@@ -89,7 +89,6 @@
             </Style>
             <Style x:Key="AccountCardSelectedSurface" TargetType="Border" BasedOn="{StaticResource AccountCardSurface}">
                 <Setter Property="Background" Value="{ThemeResource ControlFillColorSecondaryBrush}"/>
-                <Setter Property="BorderBrush" Value="{ThemeResource AccentFillColorDefaultBrush}"/>
             </Style>
             <Style x:Key="AccountCardSelectedHoverSurface" TargetType="Border" BasedOn="{StaticResource AccountCardSelectedSurface}">
                 <Setter Property="Background" Value="{ThemeResource ControlFillColorTertiaryBrush}"/>
@@ -203,6 +202,14 @@
                           ScrollViewer.HorizontalScrollMode="Disabled"
                           Padding="0"
                           SelectionChanged="OnAccountSelectionChanged">
+                    <GridView.Resources>
+                        <Thickness x:Key="GridViewItemSelectedBorderThickness">0</Thickness>
+                        <SolidColorBrush x:Key="GridViewItemSelectedBorderBrush" Color="Transparent"/>
+                        <SolidColorBrush x:Key="GridViewItemSelectedPointerOverBorderBrush" Color="Transparent"/>
+                        <SolidColorBrush x:Key="GridViewItemSelectedPressedBorderBrush" Color="Transparent"/>
+                        <SolidColorBrush x:Key="GridViewItemSelectedDisabledBorderBrush" Color="Transparent"/>
+                        <SolidColorBrush x:Key="GridViewItemSelectedInnerBorderBrush" Color="Transparent"/>
+                    </GridView.Resources>
                     <GridView.ItemsPanel>
                         <ItemsPanelTemplate>
                             <ItemsWrapGrid Orientation="Horizontal" MaximumRowsOrColumns="2" ItemWidth="160" ItemHeight="60"/>

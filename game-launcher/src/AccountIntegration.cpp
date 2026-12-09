@@ -225,9 +225,8 @@ namespace winrt::GameLauncher::implementation {
         Grid::SetColumn(switchAccount,1);
         Grid::SetRowSpan(switchAccount,2);
         switchAccount.Click([weak=get_weak(),index](auto const&,auto const&){
-            if(auto self=weak.get();self&&self->m_selectedIndex==index&&
-                index!=self->m_currentState.accountIndex&&!self->IsInteractionBlocked())
-                self->SwitchSelectedAsync();
+            if(auto self=weak.get();self&&index!=self->m_currentState.accountIndex&&!self->IsInteractionBlocked())
+                self->SwitchAccountAsync(index);
         });
         content.Children().Append(switchAccount);
 
@@ -316,7 +315,7 @@ namespace winrt::GameLauncher::implementation {
             const bool currentAccount=static_cast<int>(i)==active;
             const auto visibility=currentAccount?Visibility::Visible:Visibility::Collapsed;
             if(badge.Visibility()!=visibility)badge.Visibility(visibility);
-            const auto switchVisibility=!currentAccount&&static_cast<int>(i)==m_selectedIndex?Visibility::Visible:Visibility::Collapsed;
+            const auto switchVisibility=!currentAccount?Visibility::Visible:Visibility::Collapsed;
             if(switchAccount.Visibility()!=switchVisibility)switchAccount.Visibility(switchVisibility);
             if(switchAccount.IsEnabled()!=canSwitch)switchAccount.IsEnabled(canSwitch);
         }
@@ -693,11 +692,11 @@ namespace winrt::GameLauncher::implementation {
         co_await ShowMessageAsync(result.success ? L"删除完成" : L"删除失败", result.message);
     }
 
-    fire_and_forget MainWindow::SwitchSelectedAsync()
+    fire_and_forget MainWindow::SwitchAccountAsync(int targetIndex)
     {
         auto lifetime = get_strong();
-        if (m_selectedIndex < 0 || m_selectedIndex >= static_cast<int>(m_core.Accounts().size())) co_return;
-        if (m_selectedIndex == m_currentState.accountIndex) co_return;
+        if (targetIndex < 0 || targetIndex >= static_cast<int>(m_core.Accounts().size())) co_return;
+        if (targetIndex == m_currentState.accountIndex) co_return;
         if (IsInteractionBlocked())
         {
             co_await ShowMessageAsync(L"无法切换", L"游戏运行中、账号状态同步中或已有操作正在进行。");
@@ -711,7 +710,6 @@ namespace winrt::GameLauncher::implementation {
             ~BusyGuard() { window->m_operationBusy = false; window->UpdateButtonStates(); }
         } busy{ this };
 
-        int targetIndex = m_selectedIndex;
         auto account = m_core.Accounts()[static_cast<size_t>(targetIndex)];
         gas::RegistrySnapshot before{};
         bool haveBefore = false;
@@ -746,7 +744,6 @@ namespace winrt::GameLauncher::implementation {
             co_return;
         }
 
-        RefreshUi(true, false);
         bool verified=false;
         try
         {
@@ -757,9 +754,12 @@ namespace winrt::GameLauncher::implementation {
         catch (...) {}
         if(!verified)
         {
+            RefreshUi(true, false);
             co_await ShowMessageAsync(L"状态复核失败", L"注册表写入后无法确认目标账号，请刷新账号状态后检查当前账号。");
             co_return;
         }
+        m_selectedIndex=targetIndex;
+        RefreshUi(true, false);
         SetStatus(L"已切换到“" + account.name + L"”。");
     }
 

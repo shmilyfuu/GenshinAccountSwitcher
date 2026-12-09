@@ -89,7 +89,7 @@ void MainWindow::TrayMenu(){
     }
     if(cmd>=2000&&cmd<3000&&cmd-2000<m_core.Accounts().size()&&!IsInteractionBlocked()){
         auto it=std::find_if(sessions.begin(),sessions.end(),[this](auto const& s){return IsGenshin(s.get());});
-        if(it!=sessions.end()){Select(it->get());m_selectedIndex=static_cast<int>(cmd-2000);RebuildAccounts();RestoreWindow();SwitchSelectedAsync();}
+        if(it!=sessions.end()){Select(it->get());RestoreWindow();SwitchAccountAsync(static_cast<int>(cmd-2000));}
     }
 }
 LRESULT CALLBACK MainWindow::TraySubclass(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp,UINT_PTR id,DWORD_PTR data){

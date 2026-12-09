@@ -93,7 +93,7 @@ private:
     winrt::fire_and_forget UpdateSelectedAsync();
     winrt::fire_and_forget RenameSelectedAsync();
     winrt::fire_and_forget DeleteSelectedAsync();
-    winrt::fire_and_forget SwitchSelectedAsync();
+    winrt::fire_and_forget SwitchAccountAsync(int targetIndex);
     winrt::fire_and_forget RestoreAsync();
     winrt::Windows::Foundation::IAsyncOperation<winrt::hstring> PromptTextAsync(std::wstring const&,std::wstring const&,std::wstring const&,std::wstring const&);
     winrt::Windows::Foundation::IAsyncOperation<bool> ConfirmAsync(std::wstring const&,std::wstring const&,std::wstring const&);
