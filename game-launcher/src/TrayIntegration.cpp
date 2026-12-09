@@ -43,13 +43,14 @@ void MainWindow::ApplySizeLock(){
         presenter.IsResizable(!prefs.sizeLocked);
         presenter.IsMaximizable(!prefs.sizeLocked);
     }
-    SizeLockButton().IsChecked(prefs.sizeLocked);
+    SizeLockButton().IsChecked(box_value(prefs.sizeLocked).as<Windows::Foundation::IReference<bool>>());
     SizeLockIcon().Glyph(prefs.sizeLocked?L"\uE72E":L"\uE785");
     Microsoft::UI::Xaml::Controls::ToolTipService::SetToolTip(SizeLockButton(),box_value(prefs.sizeLocked?L"解锁窗口大小":L"锁定窗口大小"));
 }
 void MainWindow::OnSizeLockClick(IInspectable const&,Microsoft::UI::Xaml::RoutedEventArgs const&){
     if(!initialized||closing||handoff)return;
-    prefs.sizeLocked=unbox_value_or<bool>(SizeLockButton().IsChecked(),false);
+    auto checked=SizeLockButton().IsChecked();
+    prefs.sizeLocked=checked&&checked.Value();
     ApplySizeLock();StorePrefs();SaveWindowPlacement();
 }
 void MainWindow::InitTray(){

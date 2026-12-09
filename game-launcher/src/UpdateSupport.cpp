@@ -421,41 +421,67 @@ namespace gas::updates
             return files;
         }
 
+        void WriteInstallMarker(fs::path const& path)
+        {
+            auto temporary=path;temporary+=L".tmp";
+            RejectReparsePath(path);RejectReparsePath(temporary);
+            HANDLE raw=CreateFileW(temporary.c_str(),GENERIC_WRITE,0,nullptr,CREATE_ALWAYS,FILE_ATTRIBUTE_NORMAL,nullptr);
+            if(raw==INVALID_HANDLE_VALUE)throw std::runtime_error("update-journal");
+            {
+                winrt::handle file{raw};DWORD written{};const char value[]="ok";
+                if(!WriteFile(raw,value,2,&written,nullptr)||written!=2||!FlushFileBuffers(raw))
+                    throw std::runtime_error("update-journal");
+            }
+            if(!MoveFileExW(temporary.c_str(),path.c_str(),MOVEFILE_REPLACE_EXISTING|MOVEFILE_WRITE_THROUGH))
+                throw std::runtime_error("update-journal");
+        }
+
         void ApplyFiles(fs::path const& stage,fs::path const& root,Progress const& progress)
         {
             auto extracted=stage/L"extracted";
             auto backup=stage/L"backup";
             PackageFiles(extracted);
-            const auto app=root/L"app", entry=root/L"GameLauncher.exe";
-            const auto newApp=extracted/L"app", newEntry=extracted/L"GameLauncher.exe";
-            const auto oldApp=backup/L"app", oldEntry=backup/L"GameLauncher.exe";
-            RejectReparsePath(app);RejectReparsePath(entry);RejectReparsePath(backup);
+            const auto app=root/L"app",entry=root/L"GameLauncher.exe";
+            const auto newApp=extracted/L"app",newEntry=extracted/L"GameLauncher.exe";
+            const auto oldApp=backup/L"app",oldEntry=backup/L"GameLauncher.exe";
+            const auto lockPath=stage/L"transaction.lock";
+            RejectReparsePath(app);RejectReparsePath(entry);RejectReparsePath(backup);RejectReparsePath(lockPath);
             if(!fs::is_directory(app)||!fs::is_regular_file(entry)||fs::exists(backup))
                 throw std::runtime_error("update-target");
+            HANDLE raw=CreateFileW(lockPath.c_str(),GENERIC_READ|GENERIC_WRITE,0,nullptr,OPEN_ALWAYS,FILE_ATTRIBUTE_NORMAL,nullptr);
+            if(raw==INVALID_HANDLE_VALUE)throw std::runtime_error("update-transaction-busy");
+            winrt::handle transaction{raw};
             fs::create_directory(backup);
-            bool appBacked=false,entryBacked=false,appInstalled=false,entryInstalled=false;
+            bool appBacked=false,entryInstalled=false,appInstalled=false;
+            auto move=[](fs::path const& from,fs::path const& to,DWORD flags=0){
+                if(!MoveFileExW(from.c_str(),to.c_str(),flags|MOVEFILE_WRITE_THROUGH))
+                    throw std::runtime_error("update-file-move");
+            };
             try
             {
                 if(GameRunning(root))throw std::runtime_error("update-game-running");
                 progress(L"正在备份程序文件…",0.1);
-                fs::rename(entry,oldEntry);entryBacked=true;
-                fs::rename(app,oldApp);appBacked=true;
+                fs::copy_file(entry,oldEntry);
+                WriteInstallMarker(stage/L"installing");
+                // Replace the bootstrap atomically before moving the runtime so the
+                // recovery-capable entry point remains available throughout installation.
+                move(newEntry,entry,MOVEFILE_REPLACE_EXISTING);entryInstalled=true;
+                move(app,oldApp);appBacked=true;
                 if(GameRunning(root))throw std::runtime_error("update-game-running");
                 progress(L"正在安装程序文件…",0.5);
-                fs::rename(newApp,app);appInstalled=true;
-                fs::rename(newEntry,entry);entryInstalled=true;
+                move(newApp,app);appInstalled=true;
+                WriteInstallMarker(stage/L"complete");
                 progress(L"程序文件安装完成",1);
             }
             catch(...)
             {
                 bool failed=false;
-                auto restore=[&](fs::path const& from,fs::path const& to){
-                    std::error_code ec;fs::rename(from,to,ec);if(ec)failed=true;
+                auto restore=[&](fs::path const& from,fs::path const& to,DWORD flags=0){
+                    if(!MoveFileExW(from.c_str(),to.c_str(),flags|MOVEFILE_WRITE_THROUGH))failed=true;
                 };
-                if(entryInstalled)restore(entry,newEntry);
                 if(appInstalled)restore(app,newApp);
-                if(appBacked)restore(oldApp,app);
-                if(entryBacked)restore(oldEntry,entry);
+                if(appBacked&&!failed)restore(oldApp,app);
+                if(entryInstalled&&!failed)restore(oldEntry,entry,MOVEFILE_REPLACE_EXISTING);
                 if(failed)throw std::runtime_error("update-rollback-failed");
                 throw;
             }
@@ -747,7 +773,6 @@ namespace gas::updates
             ApplyFiles(stage,root,[queue,status,bar](std::wstring const& text,double p){
                 queue.TryEnqueue([status,bar,text,p]{status.Text(winrt::hstring(text));bar.IsIndeterminate(p<0);if(p>=0)bar.Value(p*100);});
             });
-            std::ofstream done(stage/L"complete",std::ios::binary);done<<"ok";done.close();
             success=true;
         }
         catch(std::exception const& e){error=W(winrt::to_hstring(e.what()));}

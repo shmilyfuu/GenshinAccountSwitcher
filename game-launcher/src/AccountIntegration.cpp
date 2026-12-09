@@ -261,8 +261,14 @@ namespace winrt::GameLauncher::implementation {
         if(available<=0)return;
         constexpr double gap=8.0;
         double minimumCardWidth=160.0;
-        for(auto const& account:m_core.Accounts())
-            minimumCardWidth=(std::max)(minimumCardWidth,160.0+7.0*(std::max)(0,static_cast<int>(account.uid.size())-9));
+        TextBlock uidMeasure;
+        uidMeasure.Style(Root().Resources().Lookup(box_value(L"CardCaptionTextStyle")).as<Style>());
+        uidMeasure.TextWrapping(TextWrapping::NoWrap);
+        for(auto const& account:m_core.Accounts()){
+            uidMeasure.Text(H(L"UID "+account.uid));
+            uidMeasure.Measure(Windows::Foundation::Size{1000.0f,100.0f});
+            minimumCardWidth=(std::max)(minimumCardWidth,std::ceil(static_cast<double>(uidMeasure.DesiredSize().Width))+82.0);
+        }
         const int columns=available>=2*minimumCardWidth+gap?2:1;
         const double scale=Root().XamlRoot()?Root().XamlRoot().RasterizationScale():1.0;
         const double slot=std::floor(available/columns*scale)/scale;

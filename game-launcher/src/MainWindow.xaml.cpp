@@ -366,6 +366,7 @@ void MainWindow::RefreshFields(){
     syncing=before;
 }
 void MainWindow::RefreshState(){
+    SizeLockButton().IsEnabled(!installing&&!handoff&&!closing);
     CheckButton().IsEnabled(!checking&&!installing&&!dialogOpen&&!m_operationBusy);DownloadSource().IsEnabled(!checking&&!installing&&!dialogOpen);TestUpdates().IsEnabled(!checking&&!installing&&!dialogOpen);
     Navigation().IsEnabled(!installing&&!m_operationBusy);
     RefreshStatusBar();
