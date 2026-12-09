@@ -375,7 +375,6 @@
                     </ScrollViewer>
                     <Grid Grid.Row="2" Margin="24,4,24,0">
                     <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
-                        <Button x:Name="SwitchButton" Content="切换账号" Height="32" MinWidth="88" Visibility="Collapsed" Click="OnAccountSwitchClick"/>
                         <Button x:Name="StartButton" Content="启动游戏" Style="{StaticResource AccentButtonStyle}" Height="32" MinWidth="112" Click="OnStartClick"/>
                     </StackPanel>
                     </Grid>

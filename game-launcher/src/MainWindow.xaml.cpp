@@ -398,7 +398,6 @@ void MainWindow::OnStartClick(IInspectable const&,RoutedEventArgs const&){
     SaveArguments();
     if(IsGenshin(current)&&(current->stage==gas::Stage::Idle||current->stage==gas::Stage::Armed)){
         if(IsInteractionBlocked())return;
-        if(m_selectedIndex>=0&&m_selectedIndex!=m_currentState.accountIndex){SwitchSelectedAsync(true);return;}
     }
     current->begin();RefreshState();
 }

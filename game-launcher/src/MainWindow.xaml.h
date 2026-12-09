@@ -36,7 +36,6 @@ struct MainWindow:MainWindowT<MainWindow>{
     void OnAccountUpdateClick(IInspectable const&,Microsoft::UI::Xaml::RoutedEventArgs const&);
     void OnAccountRenameClick(IInspectable const&,Microsoft::UI::Xaml::RoutedEventArgs const&);
     void OnAccountDeleteClick(IInspectable const&,Microsoft::UI::Xaml::RoutedEventArgs const&);
-    void OnAccountSwitchClick(IInspectable const&,Microsoft::UI::Xaml::RoutedEventArgs const&);
     void OnAccountRestoreClick(IInspectable const&,Microsoft::UI::Xaml::RoutedEventArgs const&);
     void OnAccountRefreshClick(IInspectable const&,Microsoft::UI::Xaml::RoutedEventArgs const&);
     void OnAccountSelectionChanged(IInspectable const&,Microsoft::UI::Xaml::Controls::SelectionChangedEventArgs const&);
@@ -94,9 +93,8 @@ private:
     winrt::fire_and_forget UpdateSelectedAsync();
     winrt::fire_and_forget RenameSelectedAsync();
     winrt::fire_and_forget DeleteSelectedAsync();
-    winrt::fire_and_forget SwitchSelectedAsync(bool);
+    winrt::fire_and_forget SwitchSelectedAsync();
     winrt::fire_and_forget RestoreAsync();
-    winrt::Windows::Foundation::IAsyncOperation<bool> LaunchConfiguredGameAsync();
     winrt::Windows::Foundation::IAsyncOperation<winrt::hstring> PromptTextAsync(std::wstring const&,std::wstring const&,std::wstring const&,std::wstring const&);
     winrt::Windows::Foundation::IAsyncOperation<bool> ConfirmAsync(std::wstring const&,std::wstring const&,std::wstring const&);
     winrt::Windows::Foundation::IAsyncAction ShowMessageAsync(std::wstring const&,std::wstring const&);

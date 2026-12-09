@@ -148,7 +148,6 @@ namespace winrt::GameLauncher::implementation {
                 m_selectedIndex = m_currentState.accountIndex;
 
             if (rebuildAccounts) RebuildAccounts();
-            else RefreshAccountMarkers();
 
             UpdateButtonStates();
             if (showRefreshStatus) SetStatus(L"状态已刷新。");
@@ -197,7 +196,7 @@ namespace winrt::GameLauncher::implementation {
         Background="{ThemeResource AccentFillColorDefaultBrush}"
         CornerRadius="{ThemeResource ControlCornerRadius}"
         Padding="5,1" VerticalAlignment="Center" Visibility="Collapsed">
-    <TextBlock Text="当前账号" FontSize="11" FontWeight="SemiBold" LineHeight="14" LineStackingStrategy="BlockLineHeight" VerticalAlignment="Center" Foreground="{ThemeResource TextOnAccentFillColorPrimaryBrush}"/>
+    <TextBlock Text="当前账号" FontSize="11" FontWeight="Normal" LineHeight="14" LineStackingStrategy="BlockLineHeight" VerticalAlignment="Center" Foreground="{ThemeResource TextOnAccentFillColorPrimaryBrush}"/>
 </Border>
 )XAML").as<Border>();
         Grid::SetColumn(badge,1);
@@ -210,6 +209,27 @@ namespace winrt::GameLauncher::implementation {
         uid.TextTrimming(TextTrimming::CharacterEllipsis);
         Grid::SetRow(uid,1);
         content.Children().Append(uid);
+
+        Button switchAccount;
+        switchAccount.Content(box_value(L"切换"));
+        switchAccount.FontSize(12);
+        switchAccount.Height(28);
+        switchAccount.MinHeight(0);
+        switchAccount.MinWidth(0);
+        switchAccount.Padding(Thickness{8,0,8,0});
+        switchAccount.VerticalContentAlignment(VerticalAlignment::Center);
+        switchAccount.HorizontalContentAlignment(HorizontalAlignment::Center);
+        switchAccount.VerticalAlignment(VerticalAlignment::Center);
+        switchAccount.Visibility(Visibility::Collapsed);
+        ToolTipService::SetToolTip(switchAccount,box_value(H(L"切换到"+account.name)));
+        Grid::SetColumn(switchAccount,1);
+        Grid::SetRowSpan(switchAccount,2);
+        switchAccount.Click([weak=get_weak(),index](auto const&,auto const&){
+            if(auto self=weak.get();self&&self->m_selectedIndex==index&&
+                index!=self->m_currentState.accountIndex&&!self->IsInteractionBlocked())
+                self->SwitchSelectedAsync();
+        });
+        content.Children().Append(switchAccount);
 
         Border card;
         card.Child(content);
@@ -270,9 +290,9 @@ namespace winrt::GameLauncher::implementation {
             AccountsList().Items().Append(BuildAccountItem(i));
 
         UpdateAccountGridLayout();
-        RefreshAccountMarkers();
         AccountsList().SelectedIndex(m_selectedIndex);
         m_rebuildingAccounts = false;
+        RefreshAccountMarkers();
     }
 
     void MainWindow::RefreshAccountMarkers()
@@ -280,6 +300,7 @@ namespace winrt::GameLauncher::implementation {
         auto const kind=m_currentState.matchKind;
         const int active=(kind==gas::CurrentMatchKind::ExactCredential ||
             kind==gas::CurrentMatchKind::UniqueUidCredentialChanged) ? m_currentState.accountIndex : -1;
+        const bool canSwitch=!IsInteractionBlocked();
         auto items=AccountsList().Items();
         for(uint32_t i=0;i<items.Size();++i)
         {
@@ -288,11 +309,16 @@ namespace winrt::GameLauncher::implementation {
             auto card=item.Content().try_as<Border>();
             if(!card)continue;
             auto grid=card.Child().try_as<Grid>();
-            if(!grid || grid.Children().Size()<2)continue;
+            if(!grid || grid.Children().Size()<4)continue;
             auto badge=grid.Children().GetAt(1).try_as<Border>();
-            if(!badge)continue;
-            const auto visibility=static_cast<int>(i)==active?Visibility::Visible:Visibility::Collapsed;
+            auto switchAccount=grid.Children().GetAt(3).try_as<Button>();
+            if(!badge||!switchAccount)continue;
+            const bool currentAccount=static_cast<int>(i)==active;
+            const auto visibility=currentAccount?Visibility::Visible:Visibility::Collapsed;
             if(badge.Visibility()!=visibility)badge.Visibility(visibility);
+            const auto switchVisibility=!currentAccount&&static_cast<int>(i)==m_selectedIndex?Visibility::Visible:Visibility::Collapsed;
+            if(switchAccount.Visibility()!=switchVisibility)switchAccount.Visibility(switchVisibility);
+            if(switchAccount.IsEnabled()!=canSwitch)switchAccount.IsEnabled(canSwitch);
         }
     }
 
@@ -667,10 +693,11 @@ namespace winrt::GameLauncher::implementation {
         co_await ShowMessageAsync(result.success ? L"删除完成" : L"删除失败", result.message);
     }
 
-    fire_and_forget MainWindow::SwitchSelectedAsync(bool launchAfter)
+    fire_and_forget MainWindow::SwitchSelectedAsync()
     {
         auto lifetime = get_strong();
         if (m_selectedIndex < 0 || m_selectedIndex >= static_cast<int>(m_core.Accounts().size())) co_return;
+        if (m_selectedIndex == m_currentState.accountIndex) co_return;
         if (IsInteractionBlocked())
         {
             co_await ShowMessageAsync(L"无法切换", L"游戏运行中、账号状态同步中或已有操作正在进行。");
@@ -720,21 +747,20 @@ namespace winrt::GameLauncher::implementation {
         }
 
         RefreshUi(true, false);
-        if (!launchAfter)
+        bool verified=false;
+        try
         {
-            SetStatus(L"已切换到“" + account.name + L"”。");
+            auto verifyProbe = m_core.ProbeCurrent();
+            auto verifyState = ClassifyProbe(verifyProbe, false);
+            verified=verifyState.accountIndex==targetIndex&&verifyState.matchKind==gas::CurrentMatchKind::ExactCredential;
+        }
+        catch (...) {}
+        if(!verified)
+        {
+            co_await ShowMessageAsync(L"状态复核失败", L"注册表写入后无法确认目标账号，请刷新账号状态后检查当前账号。");
             co_return;
         }
-
-        auto verifyProbe = m_core.ProbeCurrent();
-        auto verifyState = ClassifyProbe(verifyProbe, false);
-        if (verifyState.accountIndex != targetIndex || verifyState.matchKind != gas::CurrentMatchKind::ExactCredential)
-        {
-            co_await ShowMessageAsync(L"状态复核失败", L"注册表写入完成后没有精确匹配目标账号，因此没有启动游戏。");
-            co_return;
-        }
-
-        co_await LaunchConfiguredGameAsync();
+        SetStatus(L"已切换到“" + account.name + L"”。");
     }
 
     fire_and_forget MainWindow::RestoreAsync()
@@ -839,7 +865,6 @@ void MainWindow::RefreshAccountLayout(){
     const bool show=IsGenshin(current);
     AccountPane().Visibility(show?Visibility::Visible:Visibility::Collapsed);
     FpsPane().Visibility(show?Visibility::Visible:Visibility::Collapsed);
-    SwitchButton().Visibility(show?Visibility::Visible:Visibility::Collapsed);
     for(auto const& item:{AccountRefreshItem(),UpdateMenuItem(),RenameMenuItem(),DeleteMenuItem(),RestoreMenuItem()})item.Visibility(show?Visibility::Visible:Visibility::Collapsed);
     AccountMenuSeparator().Visibility(show?Visibility::Visible:Visibility::Collapsed);
     DeleteProfileItem().Visibility(show?Visibility::Collapsed:Visibility::Visible);
@@ -856,14 +881,13 @@ void MainWindow::UpdateButtonStates(){
     const bool show=IsGenshin(current),allowed=!IsInteractionBlocked(),selected=m_selectedIndex>=0&&m_selectedIndex<(int)m_core.Accounts().size();
     Navigation().IsEnabled(!installing&&!m_operationBusy);
     if(!show)return;
-    const bool differs=selected&&m_selectedIndex!=m_currentState.accountIndex;
-    SwitchButton().IsEnabled(allowed&&differs);
+    RefreshAccountMarkers();
     AddButton().IsEnabled(allowed);UpdateMenuItem().IsEnabled(allowed&&selected);RenameMenuItem().IsEnabled(allowed&&selected);DeleteMenuItem().IsEnabled(allowed&&selected);RestoreMenuItem().IsEnabled(allowed&&m_core.RecoveryExists());
     AccountRefreshItem().IsEnabled(!m_operationBusy&&!m_settlementRunning&&!installing);
     AccountsList().IsEnabled(!m_operationBusy&&!m_settlementRunning);
     if(current&&(current->stage==gas::Stage::Idle||current->stage==gas::Stage::Armed)){
         StartButton().IsEnabled(allowed&&gas::ValidExe(current->profile.game));
-        StartButton().Content(box_value(m_core.IsGameRunning()?L"游戏运行中":differs?L"切换并启动":L"启动游戏"));
+        StartButton().Content(box_value(m_core.IsGameRunning()?L"游戏运行中":L"启动游戏"));
     }
     FpsToggle().IsEnabled(m_componentsChecked&&m_fpsComponentInstalled&&!installing&&!m_operationBusy&&!dialogOpen);
     FpsDownloadButton().IsEnabled(!m_core.IsGameRunning()&&!installing&&!checking&&!m_operationBusy);
@@ -882,15 +906,10 @@ void MainWindow::AccountTick(){
     }catch(...){}
 }
 void MainWindow::SetStatus(std::wstring const& value){if(IsGenshin(current)){current->status=value;RefreshStatusBar();}}
-winrt::Windows::Foundation::IAsyncOperation<bool> MainWindow::LaunchConfiguredGameAsync(){
-    if(!IsGenshin(current)||m_core.IsGameRunning()||closing||installing)co_return false;
-    current->begin();RefreshState();co_return current->stage!=gas::Stage::Idle;
-}
 void MainWindow::OnAccountAddClick(IInspectable const&,RoutedEventArgs const&){AddCurrentAsync();}
 void MainWindow::OnAccountUpdateClick(IInspectable const&,RoutedEventArgs const&){UpdateSelectedAsync();}
 void MainWindow::OnAccountRenameClick(IInspectable const&,RoutedEventArgs const&){RenameSelectedAsync();}
 void MainWindow::OnAccountDeleteClick(IInspectable const&,RoutedEventArgs const&){DeleteSelectedAsync();}
-void MainWindow::OnAccountSwitchClick(IInspectable const&,RoutedEventArgs const&){SwitchSelectedAsync(false);}
 void MainWindow::OnAccountRestoreClick(IInspectable const&,RoutedEventArgs const&){RestoreAsync();}
 void MainWindow::OnAccountRefreshClick(IInspectable const&,RoutedEventArgs const&){SettleAndReconcileAsync(true);}
 void MainWindow::SetFpsStatus(std::wstring const& value){FpsComponentText().Text(H(value));}
