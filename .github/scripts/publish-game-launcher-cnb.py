@@ -21,6 +21,8 @@ PROJECT = "game-launcher"
 TAG = PROJECT
 VERSION_TAG = PROJECT + "-" + VERSION
 NAMES = ("GameLauncher-Windows-x64.zip", "GameLauncher-Windows-x64.zip.sha256")
+FPS_NAMES = ("fps-worker.zip", "fps-worker.zip.sha256")
+ALL_NAMES = NAMES + FPS_NAMES
 ROOT = Path("release")
 
 
@@ -246,9 +248,11 @@ def keep_recent(entries):
 
 
 def grouped_name(tag, original):
-    if original not in NAMES:
+    if original not in ALL_NAMES:
         raise RuntimeError("Invalid launcher filename")
-    return "GameLauncher-" + tag.removeprefix(PROJECT+"-") + "-Windows-x64.zip" + (".sha256" if original.endswith(".sha256") else "")
+    version = tag.removeprefix(PROJECT+"-")
+    stem = "fps-worker-" + version + ".zip" if original in FPS_NAMES else "GameLauncher-" + version + "-Windows-x64.zip"
+    return stem + (".sha256" if original.endswith(".sha256") else "")
 
 
 def archived_assets(record):
@@ -293,11 +297,19 @@ def group_record(record, release, root, source_paths=None):
         raise RuntimeError("Invalid launcher download tag")
     remote=archived_assets(record)
     old={a["name"]:a for a in record["assets"]}
+    def old_asset(original):
+        return old.get(grouped_name(tag,original) if grouped else original)
+    fps_present=[bool(old_asset(n)) for n in FPS_NAMES]
+    if any(fps_present) and not all(fps_present):
+        raise RuntimeError("Incomplete FPS release metadata: "+tag)
+    names=ALL_NAMES if all(fps_present) else NAMES
+    if not all(n in remote and re.fullmatch(r"sha256:[a-f0-9]{64}",remote[n].get("digest") or "") for n in names):
+        raise RuntimeError("GitHub component archive assets unverified: "+tag)
     result={"tag_name":tag,"download_tag":destination,"prerelease":record["prerelease"],"draft":False,"assets":[]}
     existing=asset_names(release_detail(release))
-    for original in reversed(NAMES):
+    for original in reversed(names):
         filename=grouped_name(tag,original)
-        asset=old.get(filename if grouped else original)
+        asset=old_asset(original)
         archive=remote[original]
         if not asset or asset.get("digest")!=archive["digest"] or asset.get("size")!=archive["size"]:
             raise RuntimeError("Launcher release digest mismatch: "+tag)
@@ -347,9 +359,10 @@ def cleanup(releases_by_channel, kept):
             continue
         remote=archived_assets(record)
         detail=release_detail(legacy)
-        if detail["tag_name"]!=tag or bool(detail.get("prerelease"))!=record["prerelease"] or asset_names(detail)!=set(NAMES):
+        legacy_names=asset_names(detail)
+        if detail["tag_name"]!=tag or bool(detail.get("prerelease"))!=record["prerelease"] or legacy_names not in (set(NAMES),set(ALL_NAMES)):
             raise RuntimeError("Unexpected legacy release assets: "+tag)
-        for name in NAMES:
+        for name in sorted(legacy_names):
             with tempfile.TemporaryDirectory() as tmp:
                 path=Path(tmp)/name
                 public_download(tag,name,path,remote[name]["size"])
@@ -365,8 +378,11 @@ def cleanup(releases_by_channel, kept):
         for asset in current.get("assets") or []:
             name=asset.get("name","")
             match=re.fullmatch(r"GameLauncher-(v\d+\.\d+\.\d+(?:-test\.\d+)?)-Windows-x64\.zip(\.sha256)?",name)
-            if not match or name in keep_names:
+            fps_match=re.fullmatch(r"fps-worker-(v\d+\.\d+\.\d+(?:-test\.\d+)?)\.zip(\.sha256)?",name)
+            if (not match and not fps_match) or name in keep_names:
                 continue
+            is_fps=fps_match is not None
+            match=fps_match or match
             tag=PROJECT+"-"+match[1]
             record={"tag_name":tag,"draft":False,"prerelease":"-test." in tag}
             version=version_of(record)
@@ -376,7 +392,8 @@ def cleanup(releases_by_channel, kept):
                     continue
             elif cutoff is None or version>=cutoff:
                 continue
-            original=NAMES[1] if match[2] else NAMES[0]
+            pair=FPS_NAMES if is_fps else NAMES
+            original=pair[1] if match[2] else pair[0]
             remote=archived_assets(record)[original]
             with tempfile.TemporaryDirectory() as tmp:
                 path=Path(tmp)/name
@@ -392,11 +409,12 @@ def main():
         raise RuntimeError("CNB repository configuration invalid")
     if not re.fullmatch(r"v\d+\.\d+\.\d+(?:-test\.\d+)?",VERSION):
         raise RuntimeError("Invalid VERSION")
-    expected={name:sha(ROOT/name) for name in NAMES}
-    if (ROOT/NAMES[1]).read_text(encoding="utf-8-sig").split()[0].lower()!=expected[NAMES[0]]:
-        raise RuntimeError("Source checksum mismatch")
+    expected={name:sha(ROOT/name) for name in ALL_NAMES}
+    for archive,checksum in (NAMES,FPS_NAMES):
+        if (ROOT/checksum).read_text(encoding="utf-8-sig").split()[0].lower()!=expected[archive]:
+            raise RuntimeError("Source checksum mismatch: "+archive)
     record={"tag_name":VERSION_TAG,"prerelease":"-test." in VERSION,"draft":False,
-            "assets":[{"name":name,"digest":"sha256:"+expected[name],"size":(ROOT/name).stat().st_size} for name in NAMES]}
+            "assets":[{"name":name,"digest":"sha256:"+expected[name],"size":(ROOT/name).stat().st_size} for name in ALL_NAMES]}
     releases_by_channel={pre:channel_release(pre) for pre in (False,True)}
     index_release=get_release("manifests","Software release manifests")
     with tempfile.TemporaryDirectory() as tmp:
@@ -413,7 +431,7 @@ def main():
         previous=next((e for e in entries if e["tag_name"]==VERSION_TAG),None)
         if previous:
             known={a["name"]:a["digest"] for a in previous["assets"]}
-            if any(known.get(grouped_name(VERSION_TAG,n) if previous.get("download_tag") in (PROJECT,PROJECT+"-test") else n)!="sha256:"+expected[n] for n in NAMES):
+            if any(known.get(grouped_name(VERSION_TAG,n) if previous.get("download_tag") in (PROJECT,PROJECT+"-test") else n)!="sha256:"+expected[n] for n in ALL_NAMES):
                 raise RuntimeError("Immutable launcher release changed")
         if previous and previous.get("download_tag"):
             record=previous
@@ -421,7 +439,7 @@ def main():
         selected=keep_recent(all_entries)
         kept=[]
         for entry in selected:
-            kept.append(group_record(entry,releases_by_channel[entry["prerelease"]],root,{n:ROOT/n for n in NAMES} if entry["tag_name"]==VERSION_TAG else None))
+            kept.append(group_record(entry,releases_by_channel[entry["prerelease"]],root,{n:ROOT/n for n in ALL_NAMES} if entry["tag_name"]==VERSION_TAG else None))
         content=(json.dumps({"schema":1,"project":PROJECT,"releases":kept},ensure_ascii=False,indent=2)+"\n").encode()
         if not index.exists() or index.read_bytes()!=content:
             index.write_bytes(content)

@@ -71,6 +71,32 @@ class PublisherTests(unittest.TestCase):
         self.assertEqual(publisher.grouped_name("game-launcher-v0.3.9-test.10","GameLauncher-Windows-x64.zip"),"GameLauncher-v0.3.9-test.10-Windows-x64.zip")
 
 
+    def test_fps_grouped_name(self):
+        self.assertEqual(publisher.grouped_name("game-launcher-v1.0.0","fps-worker.zip"),"fps-worker-v1.0.0.zip")
+        self.assertEqual(publisher.grouped_name("game-launcher-v1.0.0-test.23","fps-worker.zip.sha256"),"fps-worker-v1.0.0-test.23.zip.sha256")
+
+    def test_component_pair_grouping(self):
+        tag="game-launcher-v1.0.0-test.23"
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp)
+            source={}
+            remote={}
+            for name in publisher.ALL_NAMES:
+                path=root/("input-"+name)
+                path.write_bytes(name.encode())
+                source[name]=path
+                remote[name]={"name":name,"digest":"sha256:"+publisher.sha(path),"size":path.stat().st_size}
+            record={"tag_name":tag,"prerelease":True,"draft":False,"assets":list(remote.values())}
+            with patch.object(publisher,"archived_assets",return_value=remote), \
+                 patch.object(publisher,"release_detail",return_value={"assets":[]}), \
+                 patch.object(publisher,"upload") as upload:
+                grouped=publisher.group_record(record,{"id":"123"},root,source)
+                self.assertEqual(upload.call_count,4)
+                self.assertEqual({a["name"] for a in grouped["assets"]},{publisher.grouped_name(tag,n) for n in publisher.ALL_NAMES})
+                record["assets"]=record["assets"][:-1]
+                with self.assertRaises(RuntimeError):
+                    publisher.group_record(record,{"id":"123"},root,source)
+
     def test_legacy_bridge_record(self):
         bridge_spec = importlib.util.spec_from_file_location("bridge", Path(__file__).with_name("restore-launcher-cnb-compatibility.py"))
         bridge = importlib.util.module_from_spec(bridge_spec)

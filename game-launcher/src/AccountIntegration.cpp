@@ -746,7 +746,7 @@ namespace winrt::GameLauncher::implementation {
                 }
                 catch (...) {}
             }
-            RefreshUi(true, false);
+            RefreshUi(false, false);
             co_await ShowMessageAsync(L"切换失败", result.message + rollbackText);
             co_return;
         }
@@ -761,12 +761,13 @@ namespace winrt::GameLauncher::implementation {
         catch (...) {}
         if(!verified)
         {
-            RefreshUi(true, false);
+            RefreshUi(false, false);
             co_await ShowMessageAsync(L"状态复核失败", L"注册表写入后无法确认目标账号，请刷新账号状态后检查当前账号。");
             co_return;
         }
         m_selectedIndex=targetIndex;
-        RefreshUi(true, false);
+        if(AccountsList().SelectedIndex()!=targetIndex)AccountsList().SelectedIndex(targetIndex);
+        RefreshUi(false, false);
         SetStatus(L"已切换到“" + account.name + L"”。");
     }
 
@@ -782,7 +783,7 @@ namespace winrt::GameLauncher::implementation {
             L"恢复"))) co_return;
 
         auto result = m_core.RestoreLastSnapshot();
-        RefreshUi(true, false);
+        RefreshUi(false, false);
         co_await ShowMessageAsync(result.success ? L"恢复完成" : L"恢复失败", result.message);
     }
 

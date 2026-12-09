@@ -91,11 +91,11 @@ namespace gas::updates
         }
         std::wstring ReleaseTag(Kind kind,std::wstring const& tag,bool mirror)
         {
-            return (mirror||kind==Kind::Manager)?Prefix(kind)+tag:tag;
+            return (mirror||kind!=Kind::Shade)?Prefix(kind)+tag:tag;
         }
         std::wstring ComponentTag(Kind kind,std::wstring const& tag,bool mirror)
         {
-            if(!mirror&&kind!=Kind::Manager)return tag;
+            if(!mirror&&kind==Kind::Shade)return tag;
             auto prefix=Prefix(kind);
             return tag.starts_with(prefix)?tag.substr(prefix.size()):L"";
         }
@@ -220,12 +220,12 @@ namespace gas::updates
                 if(!grouped.empty())
                 {
                     if(kind==Kind::Shade){if(grouped!=L"openhoyoshade")return {};downloadTag=grouped;}
-                    else if(kind==Kind::Manager){
+                    else{
                     auto expected=tag.find(L"-test.")!=std::wstring::npos?L"game-launcher-test":L"game-launcher";
                     if(grouped!=expected&&grouped!=L"game-launcher")return {};
                     downloadTag=grouped;
-                    name=L"GameLauncher-"+tag+L"-Windows-x64.zip";
-                    }else return {};
+                    name=kind==Kind::Fps?L"fps-worker-"+tag+L".zip":L"GameLauncher-"+tag+L"-Windows-x64.zip";
+                    }
                 }
             }
             auto assets=ArrayField(release,L"assets");
@@ -518,7 +518,6 @@ namespace gas::updates
     std::optional<Package> FindPackage(Kind kind,std::wstring const& exactTag,bool allowTest,Progress const& progress,UpdateSource source,DownloadControl* control)
     {
         if(control)control->Check();
-        if(kind==Kind::Fps&&source==UpdateSource::CNB)source=UpdateSource::GitHub;
         const auto platform=Platform(source);
         if(progress)progress(L"正在检查 "+KindName(kind)+L" · "+platform,-1);
         try

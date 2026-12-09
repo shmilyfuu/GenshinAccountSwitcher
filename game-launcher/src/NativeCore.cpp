@@ -791,7 +791,7 @@ namespace gas
                     // Standalone recovery assets are published alongside every GitHub release.
                     bool downloaded=false;
                     try{
-                        auto release=updates::FindPackage(updates::Kind::Fps,version,true,progress,UpdateSource::GitHub,control);
+                        auto release=updates::FindPackage(updates::Kind::Fps,version,true,progress,source,control);
                         if(release){
                             expected=updates::PackageDigest(*release,control);
                             updates::DownloadVerified(*release,archive,progress,expected,control);
@@ -828,7 +828,7 @@ namespace gas
             }
             else
             {
-                auto release = updates::FindPackage(updates::Kind::Shade,tag,false,progress,gas::UpdateSource::GitHub,control);
+                auto release = updates::FindPackage(updates::Kind::Shade,tag,false,progress,source,control);
                 if (!release) throw std::runtime_error("shade-release-unavailable");
                 installedTag=release->tag;
                 updates::DownloadVerified(*release,archive,progress,{},control);
