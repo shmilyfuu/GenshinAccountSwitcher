@@ -79,6 +79,7 @@ namespace gas
         RegistrySnapshot snapshot;
         std::wstring uid;
         int exactAccountIndex{ -1 };
+        bool ambiguousCredential{};
         std::vector<int> uidMatches;
     };
 
@@ -108,7 +109,7 @@ namespace gas
         void SaveWindowPosition(POINT position) const noexcept;
 
         CurrentState DetectCurrentState();
-        CurrentProbe ProbeCurrent();
+        CurrentProbe ProbeCurrent(bool reuseMatch=false);
 
         int SaveNewAccount(std::wstring const& name, std::wstring const& uid, RegistrySnapshot const& snapshot);
         OperationResult UpdateAccount(int index, RegistrySnapshot const& snapshot);
@@ -138,7 +139,7 @@ namespace gas
         OperationResult StartCompanion(CompanionSettings const& companion, winrt::handle& process, winrt::handle& job, DWORD& exitCode) const;
         void StopCompanion(winrt::handle& process) const noexcept;
 
-        bool IsGameRunning() const;
+        bool IsGameRunning(bool fresh=true) const;
         static std::wstring ParseUid(RegistryValueBlob const& blob);
         static bool IsNumericUid(std::wstring const& uid);
 
@@ -153,6 +154,8 @@ namespace gas
         std::filesystem::path m_recoveryFile;
         std::filesystem::path m_logFile;
         std::vector<AccountProfile> m_accounts;
+        std::optional<CurrentProbe> m_cachedProbe;
+        ULONGLONG m_cachedProbeAt{};
 
         RegistrySnapshot ReadRegistrySnapshot() const;
         void WriteRegistryValue(wchar_t const* name, RegistryValueBlob const& value) const;

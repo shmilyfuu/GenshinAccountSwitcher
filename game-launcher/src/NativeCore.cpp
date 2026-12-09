@@ -378,39 +378,40 @@ namespace gas
         return uid.size() >= 6 && uid.size() <= 12 && std::all_of(uid.begin(), uid.end(), [](wchar_t c) { return c >= L'0' && c <= L'9'; });
     }
 
-    CurrentProbe AppCore::ProbeCurrent()
+    CurrentProbe AppCore::ProbeCurrent(bool reuseMatch)
     {
         CurrentProbe probe;
         probe.snapshot = ReadRegistrySnapshot();
         probe.uid = ParseUid(probe.snapshot.lastUid);
-
-        if (probe.snapshot.adl.exists)
-        {
-            for (std::size_t i = 0; i < m_accounts.size(); ++i)
-            {
-                try
-                {
-                    auto credential = LoadCredential(m_accounts[i].id);
-                    if (credential.adl.ContentEquals(probe.snapshot.adl))
-                    {
-                        probe.exactAccountIndex = static_cast<int>(i);
-                        break;
-                    }
-                }
-                catch (...)
-                {
-                    Log(L"ReadCredentialForCurrentDetection", L"Failed", &m_accounts[i].id);
-                }
-            }
+        if(!IsNumericUid(probe.uid))probe.uid.clear();
+        const auto now=GetTickCount64();
+        if(reuseMatch&&m_cachedProbe&&now-m_cachedProbeAt<30000&&
+           probe.snapshot.adl.ContentEquals(m_cachedProbe->snapshot.adl)&&
+           probe.snapshot.lastUid.ContentEquals(m_cachedProbe->snapshot.lastUid)){
+            probe.exactAccountIndex=m_cachedProbe->exactAccountIndex;
+            probe.ambiguousCredential=m_cachedProbe->ambiguousCredential;
+            probe.uidMatches=m_cachedProbe->uidMatches;
+            return probe;
         }
-
-        if (!probe.uid.empty())
-        {
-            for (std::size_t i = 0; i < m_accounts.size(); ++i)
-            {
-                if (m_accounts[i].uid == probe.uid) probe.uidMatches.push_back(static_cast<int>(i));
-            }
+        int conflicting=-1;
+        std::vector<int> exact;
+        for(std::size_t i=0;i<m_accounts.size();++i){
+            auto const& account=m_accounts[i];
+            if(!probe.uid.empty()&&account.uid==probe.uid)probe.uidMatches.push_back(static_cast<int>(i));
+            if(!probe.snapshot.adl.exists)continue;
+            try{
+                auto credential=LoadCredential(account.id);
+                if(!credential.adl.ContentEquals(probe.snapshot.adl))continue;
+                if((!probe.uid.empty()&&account.uid==probe.uid)||
+                   (probe.uid.empty()&&credential.lastUid.ContentEquals(probe.snapshot.lastUid)))
+                    exact.push_back(static_cast<int>(i));
+                else if(!probe.uid.empty())conflicting=static_cast<int>(i);
+            }catch(...){Log(L"ReadCredentialForCurrentDetection",L"Failed",&account.id);}
         }
+        if(exact.size()==1)probe.exactAccountIndex=exact.front();
+        else if(exact.size()>1)probe.ambiguousCredential=true;
+        else probe.exactAccountIndex=conflicting;
+        m_cachedProbe=probe;m_cachedProbeAt=now;
         return probe;
     }
 
@@ -423,10 +424,12 @@ namespace gas
         state.gameRunning = IsGameRunning();
         state.gamePath = ResolveGameExecutable();
 
-        if (probe.exactAccountIndex >= 0)
+        if(probe.ambiguousCredential)state.matchKind=CurrentMatchKind::AmbiguousUid;
+        else if (probe.exactAccountIndex >= 0)
         {
-            state.accountIndex = probe.exactAccountIndex;
-            state.matchKind = CurrentMatchKind::ExactCredential;
+            auto const& account=m_accounts[static_cast<size_t>(probe.exactAccountIndex)];
+            if(!probe.uid.empty()&&account.uid!=probe.uid)state.matchKind=CurrentMatchKind::Inconsistent;
+            else{state.accountIndex=probe.exactAccountIndex;state.uid=account.uid;state.matchKind=CurrentMatchKind::ExactCredential;}
         }
         else if (probe.uidMatches.size() == 1)
         {
@@ -446,6 +449,9 @@ namespace gas
         ValidateCredential(snapshot);
         if (name.empty()) throw std::runtime_error("empty-name");
         if (!IsNumericUid(uid)) throw std::runtime_error("invalid-uid");
+        auto actualUid=ParseUid(snapshot.lastUid);
+        if(IsNumericUid(actualUid)&&actualUid!=uid)throw std::runtime_error("uid-mismatch");
+        m_cachedProbe.reset();
 
         AccountProfile profile;
         if (FAILED(CoCreateGuid(&profile.id))) throw std::runtime_error("guid-failed");
@@ -478,10 +484,12 @@ namespace gas
             if (IsGameRunning()) return OperationResult::Fail(L"原神正在运行，请完全退出游戏后再更新登录态。");
             ValidateCredential(snapshot);
             auto uid = ParseUid(snapshot.lastUid);
-            if (uid.empty()) return OperationResult::Fail(L"当前注册表 UID 无法读取，已停止更新。");
-            if (uid != m_accounts[index].uid) return OperationResult::Fail(L"当前注册表 UID 与所选账号不同，已停止更新。");
-
             auto oldCredential = LoadCredential(m_accounts[index].id);
+            if(!IsNumericUid(uid)){
+                if(!oldCredential.adl.ContentEquals(snapshot.adl)||!oldCredential.lastUid.ContentEquals(snapshot.lastUid))
+                    return OperationResult::Fail(L"当前 UID 无法读取，且凭据与所选账号不同。");
+            }else if(uid!=m_accounts[index].uid)return OperationResult::Fail(L"当前注册表 UID 与所选账号不同，已停止更新。");
+            m_cachedProbe.reset();
             auto oldUpdatedAt = m_accounts[index].updatedAt;
             SaveCredential(m_accounts[index].id, snapshot);
             try
@@ -529,6 +537,7 @@ namespace gas
         try
         {
             ValidateAccountIndex(index);
+            m_cachedProbe.reset();
             auto id = m_accounts[index].id;
             auto credential = LoadCredential(id);
             auto old = m_accounts;
@@ -541,7 +550,7 @@ namespace gas
             catch (...)
             {
                 m_accounts = std::move(old);
-                try { SaveCredential(id, credential); } catch (...) {}
+                try { SaveCredential(id, credential); SaveAccounts(); } catch (...) {}
                 throw;
             }
             Log(L"DeleteAccount", L"Success", &id);
@@ -609,28 +618,9 @@ namespace gas
         }
     }
 
-    bool AppCore::IsGameRunning() const
+    bool AppCore::IsGameRunning(bool fresh) const
     {
-        HANDLE snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
-        if (snapshot == INVALID_HANDLE_VALUE) return true;
-        PROCESSENTRY32W entry{};
-        entry.dwSize = sizeof(entry);
-        bool found = false;
-        if (Process32FirstW(snapshot, &entry))
-        {
-            do
-            {
-                if (_wcsicmp(entry.szExeFile, L"YuanShen.exe") == 0)
-                {
-                    found = true;
-                    break;
-                }
-            } while (Process32NextW(snapshot, &entry));
-            if (!found && GetLastError() != ERROR_NO_MORE_FILES) found = true;
-        }
-        else found = true;
-        CloseHandle(snapshot);
-        return found;
+        return TargetRunning(L"YuanShen.exe",fresh);
     }
 
     std::wstring AppCore::ResolveGameExecutable()
@@ -1536,13 +1526,13 @@ namespace gas
 
     void AppCore::LoadAccounts()
     {
-        m_accounts.clear();
-        if (!fs::exists(m_accountsFile)) return;
+        std::vector<AccountProfile> accounts;
+        if (!fs::exists(m_accountsFile)) {m_accounts.clear();m_cachedProbe.reset();return;}
         auto text = ReadTextUtf8(m_accountsFile);
-        if (text.empty()) return;
+        if (text.empty()) throw std::runtime_error("empty-accounts");
 
         auto root = winrt::Windows::Data::Json::JsonObject::Parse(winrt::hstring(text));
-        if (!root.HasKey(L"accounts")) return;
+        if (!root.HasKey(L"accounts")) throw std::runtime_error("missing-accounts");
         auto array = root.GetNamedArray(L"accounts");
         for (auto const& value : array)
         {
@@ -1554,9 +1544,11 @@ namespace gas
             profile.createdAt = obj.GetNamedString(L"createdAt", L"").c_str();
             profile.updatedAt = obj.GetNamedString(L"updatedAt", L"").c_str();
             if (profile.name.empty() || !IsNumericUid(profile.uid)) throw std::runtime_error("invalid-account-metadata");
-            m_accounts.push_back(std::move(profile));
+            if(std::any_of(accounts.begin(),accounts.end(),[&](auto const& a){return IsEqualGUID(a.id,profile.id);}))throw std::runtime_error("duplicate-account-id");
+            accounts.push_back(std::move(profile));
         }
-        std::sort(m_accounts.begin(), m_accounts.end(), [](auto const& a, auto const& b) { return a.createdAt < b.createdAt; });
+        std::stable_sort(accounts.begin(), accounts.end(), [](auto const& a, auto const& b) { return a.createdAt < b.createdAt; });
+        m_accounts=std::move(accounts);m_cachedProbe.reset();
     }
 
     void AppCore::SaveAccounts() const
@@ -1705,6 +1697,7 @@ namespace gas
             if (accountId) line += L" | " + GuidToString(*accountId);
             line += L"\r\n";
             auto utf8 = winrt::to_string(winrt::hstring(line));
+            RotateLog(m_logFile);
             HANDLE file = CreateFileW(m_logFile.c_str(), FILE_APPEND_DATA, FILE_SHARE_READ, nullptr, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
             if (file == INVALID_HANDLE_VALUE) return;
             DWORD written{};

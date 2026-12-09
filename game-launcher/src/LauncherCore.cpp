@@ -28,12 +28,24 @@ bool ValidName(std::wstring const& s){
  if(stem.size()==4&&(stem.starts_with(L"COM")||stem.starts_with(L"LPT"))&&stem[3]>=L'1'&&stem[3]<=L'9')return false;
  return true;
 }
-bool TargetRunning(std::wstring const& path){
- if(path.empty())return false;auto name=fs::path(path).filename().wstring();
- auto h=CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS,0);if(h==INVALID_HANDLE_VALUE)return true;
- winrt::handle snap{h};PROCESSENTRY32W e{};e.dwSize=sizeof(e);if(!Process32FirstW(h,&e))return true;
- do{if(SameName(name,e.szExeFile))return true;}while(Process32NextW(h,&e));
- return GetLastError()!=ERROR_NO_MORE_FILES;
+bool TargetRunning(std::wstring const& path,bool fresh){
+ if(path.empty())return false;
+ struct ProcessSnapshot{ULONGLONG at{};bool valid{};std::vector<std::wstring> names;};
+ thread_local ProcessSnapshot cache;
+ const auto now=GetTickCount64();
+ if(fresh||!cache.at||now-cache.at>=150){
+  cache.at=now;cache.valid=false;cache.names.clear();
+  auto h=CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS,0);
+  if(h!=INVALID_HANDLE_VALUE){
+   winrt::handle snap{h};PROCESSENTRY32W e{};e.dwSize=sizeof(e);
+   if(Process32FirstW(h,&e)){
+    do{cache.names.emplace_back(e.szExeFile);}while(Process32NextW(h,&e));
+    cache.valid=GetLastError()==ERROR_NO_MORE_FILES;
+   }
+  }
+ }
+ const auto name=fs::path(path).filename().wstring();
+ return !cache.valid||std::any_of(cache.names.begin(),cache.names.end(),[&](auto const& item){return SameName(name,item);});
 }
 JsonObject Read(fs::path const& p){std::ifstream f(p,std::ios::binary);if(!f)throw std::runtime_error("read-config");std::string s((std::istreambuf_iterator<char>(f)),std::istreambuf_iterator<char>());return JsonObject::Parse(winrt::to_hstring(s));}
 void Write(fs::path const& p,JsonObject const& j){
@@ -91,8 +103,14 @@ void SaveProfile(fs::path const& r,Profile& p){
  if(!p.file.empty()&&!same){std::error_code ec;fs::remove(p.file,ec);if(ec){fs::remove(dst);throw std::runtime_error("rename-config");}}p.file=dst;
  }catch(...){if(moved){std::error_code ec;fs::rename(newDir,oldDir,ec);}throw;}
 }
-Preferences LoadPreferences(fs::path const& r){try{auto j=Read(Data(r)/L"settings.json");Preferences p;p.selected=S(j,L"selected");p.paneOpen=j.GetNamedBoolean(L"paneOpen",true);p.updateSource=S(j,L"updateSource")==L"CNB"?UpdateSource::CNB:UpdateSource::GitHub;p.allowTestUpdates=j.GetNamedBoolean(L"allowTestUpdates",p.allowTestUpdates);auto close=S(j,L"closeBehavior");p.closeBehavior=close==L"tray"?CloseBehavior::Tray:close==L"exit"?CloseBehavior::Exit:CloseBehavior::Ask;auto order=j.GetNamedValue(L"profileOrder",JsonValue::CreateNullValue());if(order.ValueType()==JsonValueType::Array)for(auto const& v:order.GetArray())if(v.ValueType()==JsonValueType::String)p.order.emplace_back(v.GetString().c_str());return p;}catch(...){return {};}}
-void SavePreferences(fs::path const& r,Preferences const& p){JsonObject j;try{j=Read(Data(r)/L"settings.json");}catch(...){}Set(j,L"selected",p.selected);j.SetNamedValue(L"paneOpen",JsonValue::CreateBooleanValue(p.paneOpen));Set(j,L"updateSource",p.updateSource==UpdateSource::CNB?L"CNB":L"GitHub");j.SetNamedValue(L"allowTestUpdates",JsonValue::CreateBooleanValue(p.allowTestUpdates));Set(j,L"closeBehavior",p.closeBehavior==CloseBehavior::Tray?L"tray":p.closeBehavior==CloseBehavior::Exit?L"exit":L"ask");JsonArray order;for(auto const& id:p.order)order.Append(JsonValue::CreateStringValue(winrt::hstring(id)));j.SetNamedValue(L"profileOrder",order);if(j.HasKey(L"preferGitCode"))j.Remove(L"preferGitCode");Write(Data(r)/L"settings.json",j);}
+Preferences LoadPreferences(fs::path const& r,std::wstring* warning){try{auto j=Read(Data(r)/L"settings.json");Preferences p;p.selected=S(j,L"selected");p.paneOpen=j.GetNamedBoolean(L"paneOpen",true);p.sizeLocked=j.GetNamedBoolean(L"sizeLocked",false);p.updateSource=S(j,L"updateSource")==L"CNB"?UpdateSource::CNB:UpdateSource::GitHub;p.allowTestUpdates=j.GetNamedBoolean(L"allowTestUpdates",p.allowTestUpdates);auto close=S(j,L"closeBehavior");p.closeBehavior=close==L"tray"?CloseBehavior::Tray:close==L"exit"?CloseBehavior::Exit:CloseBehavior::Ask;auto order=j.GetNamedValue(L"profileOrder",JsonValue::CreateNullValue());if(order.ValueType()==JsonValueType::Array)for(auto const& v:order.GetArray())if(v.ValueType()==JsonValueType::String)p.order.emplace_back(v.GetString().c_str());return p;}catch(...){if(warning){std::error_code ec;if(fs::exists(Data(r)/L"settings.json",ec))*warning+=L"设置文件读取失败，已使用默认设置；";}return {};}}
+void SavePreferences(fs::path const& r,Preferences const& p){JsonObject j;const auto path=Data(r)/L"settings.json";try{j=Read(path);}catch(...){if(fs::exists(path)){auto backup=path;backup+=L".corrupt-"+NewId();updates::RejectReparsePath(path);updates::RejectReparsePath(backup);fs::copy_file(path,backup);}}Set(j,L"selected",p.selected);j.SetNamedValue(L"paneOpen",JsonValue::CreateBooleanValue(p.paneOpen));j.SetNamedValue(L"sizeLocked",JsonValue::CreateBooleanValue(p.sizeLocked));Set(j,L"updateSource",p.updateSource==UpdateSource::CNB?L"CNB":L"GitHub");j.SetNamedValue(L"allowTestUpdates",JsonValue::CreateBooleanValue(p.allowTestUpdates));Set(j,L"closeBehavior",p.closeBehavior==CloseBehavior::Tray?L"tray":p.closeBehavior==CloseBehavior::Exit?L"exit":L"ask");JsonArray order;for(auto const& id:p.order)order.Append(JsonValue::CreateStringValue(winrt::hstring(id)));j.SetNamedValue(L"profileOrder",order);if(j.HasKey(L"preferGitCode"))j.Remove(L"preferGitCode");Write(Data(r)/L"settings.json",j);}
 bool ConfiguredGameRunning(fs::path const& r){try{std::wstring errors;for(auto const& p:LoadProfiles(r,errors))if(TargetRunning(p.game))return true;return !errors.empty();}catch(...){return true;}}
-void Log(fs::path const& r,Profile const& p,std::wstring const& message){try{auto dir=Data(r)/L"logs";fs::create_directories(dir);std::ofstream f(dir/(p.id+L".log"),std::ios::binary|std::ios::app);SYSTEMTIME t{};GetLocalTime(&t);wchar_t stamp[64]{};swprintf_s(stamp,L"%04u-%02u-%02u %02u:%02u:%02u ",t.wYear,t.wMonth,t.wDay,t.wHour,t.wMinute,t.wSecond);f<<winrt::to_string(winrt::hstring(std::wstring(stamp)+message+L"\r\n"));}catch(...){}}
+void RotateLog(fs::path const& path) noexcept{
+ try{std::error_code ec;const auto size=fs::file_size(path,ec);if(ec||size<8*1024*1024)return;
+  auto previous=path;previous+=L".1";updates::RejectReparsePath(path);updates::RejectReparsePath(previous);
+  MoveFileExW(path.c_str(),previous.c_str(),MOVEFILE_REPLACE_EXISTING|MOVEFILE_WRITE_THROUGH);
+ }catch(...){}
+}
+void Log(fs::path const& r,Profile const& p,std::wstring const& message){try{auto dir=Data(r)/L"logs";fs::create_directories(dir);auto path=dir/(p.id+L".log");RotateLog(path);std::ofstream f(path,std::ios::binary|std::ios::app);SYSTEMTIME t{};GetLocalTime(&t);wchar_t stamp[64]{};swprintf_s(stamp,L"%04u-%02u-%02u %02u:%02u:%02u ",t.wYear,t.wMonth,t.wDay,t.wHour,t.wMinute,t.wSecond);f<<winrt::to_string(winrt::hstring(std::wstring(stamp)+message+L"\r\n"));}catch(...){}}
 }

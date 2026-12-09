@@ -132,8 +132,8 @@ void MainWindow::OnLoaded(IInspectable const&,RoutedEventArgs const&){
     gas::diagnostics::TraceStartup("MainWindow.loaded.begin");
     bool loaded=false;
     try{
-        root=gas::Root();gas::updates::CleanupFinishedUpdates(root);prefs=gas::LoadPreferences(root);
-        std::wstring warnings;for(auto& p:gas::LoadProfiles(root,warnings)){if(p.frameworkName.empty()&&!gas::TargetRunning(p.game))try{auto migrated=p;gas::SaveProfile(root,migrated);p=std::move(migrated);if(p.shade&&shade::missing(gas::Injector(root,p).parent_path()).empty())try{gas::Log(root,p,gas::PrepareIni(root,p));}catch(...){gas::Log(root,p,L"ReShade.ini 检查失败："+Error());}}catch(...){warnings+=p.name+L" 框架目录迁移失败；";}AddSession(std::move(p));}
+        root=gas::Root();gas::updates::CleanupFinishedUpdates(root);
+        std::wstring warnings;prefs=gas::LoadPreferences(root,&warnings);for(auto& p:gas::LoadProfiles(root,warnings)){if(p.frameworkName.empty()&&!gas::TargetRunning(p.game))try{auto migrated=p;gas::SaveProfile(root,migrated);p=std::move(migrated);if(p.shade&&shade::missing(gas::Injector(root,p).parent_path()).empty())try{gas::Log(root,p,gas::PrepareIni(root,p));}catch(...){gas::Log(root,p,L"ReShade.ini 检查失败："+Error());}}catch(...){warnings+=p.name+L" 框架目录迁移失败；";}AddSession(std::move(p));}
         InitializeAccounts();
         auto rank=[&](auto const& s){return std::find(prefs.order.begin(),prefs.order.end(),s->profile.id)-prefs.order.begin();};
         std::stable_sort(sessions.begin(),sessions.end(),[&](auto const& a,auto const& b){return rank(a)<rank(b);});
@@ -158,7 +158,7 @@ void MainWindow::OnLoaded(IInspectable const&,RoutedEventArgs const&){
             SaveWindowPlacement();
             StorePrefs();
         });
-        InitTray();
+        InitTray();ApplySizeLock();
         profileDragTimer=DispatcherQueue().CreateTimer();
         profileDragTimer.Interval(std::chrono::milliseconds(16));profileDragTimer.IsRepeating(true);
         profileDragTimer.Tick([this](auto const&,auto const&){TrackProfileDrag();});
@@ -186,7 +186,7 @@ void MainWindow::OnLoaded(IInspectable const&,RoutedEventArgs const&){
                     return;
                 }
             }
-            RemoveTray();closing=true;m_appExiting=true;CloseFpsWorkerHandle();
+            RemoveTray();closing=true;m_appExiting=true;StopFpsWorker();
             if(control&&control->CanCancel())control->Cancel();
             if(timer)timer.Stop();if(updateTimer)updateTimer.Stop();
             for(auto& s:sessions)s->stop();
@@ -393,11 +393,11 @@ void MainWindow::OnUseLocal(IInspectable const&,RoutedEventArgs const&){if(curre
 void MainWindow::OnShadeToggled(IInspectable const&,RoutedEventArgs const&){if(!syncing&&current&&!current->busy()){auto p=current->profile;p.shade=ShadeEnabled().IsOn();Save(std::move(p));}}
 void MainWindow::OnWaitToggled(IInspectable const&,RoutedEventArgs const&){if(!syncing&&current){auto p=current->profile;p.autoWait=AutoWait().IsOn();Save(std::move(p));}}
 void MainWindow::OnStartClick(IInspectable const&,RoutedEventArgs const&){
-    if(!current||installing||dialogOpen||m_operationBusy)return;
+    if(!current||installing||handoff||dialogOpen||m_operationBusy)return;
     if(IsGenshin(current))RefreshUi(false,false);
     SaveArguments();
     if(IsGenshin(current)&&(current->stage==gas::Stage::Idle||current->stage==gas::Stage::Armed)){
-        if(IsInteractionBlocked())return;
+        if(IsInteractionBlocked()||m_core.IsGameRunning())return;
     }
     current->begin();RefreshState();
 }
@@ -446,7 +446,7 @@ fire_and_forget MainWindow::DeleteAsync(){
     if(!error.empty())co_await Dialog(L"删除失败",error);
 }
 void MainWindow::Tick(){
-    if(closing||installing)return;
+    if(closing||installing||handoff)return;
     AccountTick();
     for(auto& s:sessions){
         if((dialogOpen||m_operationBusy||(IsGenshin(s.get())&&m_settlementRunning))&&s->stage==gas::Stage::Idle)continue;
@@ -558,9 +558,9 @@ fire_and_forget MainWindow::UpdateAsync(gas::updates::Package package){
     auto report=Reporter(c);auto r=root;DWORD fpsPid=m_fpsWorkerProcess?GetProcessId(m_fpsWorkerProcess):0;SetProgress(L"正在准备更新…",-1);RefreshState();
     bool prepared=false;std::wstring error;apartment_context ui;co_await resume_background();
     try{prepared=gas::updates::PrepareManagerUpdate(package,r,fpsPid,report,c.get());}catch(...){error=Error();}
-    co_await ui;installing=false;
+    co_await ui;
     if(prepared){handoff=true;SetProgress(L"正在交接安装程序…",1);PostMessageW(Hwnd(),WM_CLOSE,0,0);co_return;}
-    for(auto& s:sessions)s->changeAuto();FinishProgress();if(!c->Cancelled()&&!closing)co_await Dialog(L"更新失败",error);
+    installing=false;for(auto& s:sessions)s->changeAuto();FinishProgress();if(!c->Cancelled()&&!closing)co_await Dialog(L"更新失败",error);
 }
 void MainWindow::OnInstallShade(IInspectable const&,RoutedEventArgs const&){InstallAsync();}
 fire_and_forget MainWindow::InstallAsync(){

@@ -133,6 +133,7 @@ namespace winrt::GameLauncher::implementation
             return;
         }
         m_fpsEnabled = FpsToggle().IsOn();
+        m_fpsRetryCount=0;m_fpsRetryAt=0;
         UpdateFpsInputs();
         SaveFpsSettings();
         if (!m_fpsEnabled && m_fpsWorkerProcess) m_fpsRestartPending = true;
@@ -169,6 +170,17 @@ namespace winrt::GameLauncher::implementation
         if (!m_fpsWorkerProcess) return;
         CloseHandle(m_fpsWorkerProcess);
         m_fpsWorkerProcess = nullptr;
+        if(m_fpsStopEvent){CloseHandle(m_fpsStopEvent);m_fpsStopEvent=nullptr;}
+    }
+
+    void MainWindow::StopFpsWorker(){
+        if(!m_fpsWorkerProcess)return;
+        if(m_fpsStopEvent)SetEvent(m_fpsStopEvent);
+        if(WaitForSingleObject(m_fpsWorkerProcess,3000)==WAIT_TIMEOUT){
+            TerminateProcess(m_fpsWorkerProcess,ERROR_CANCELLED);
+            WaitForSingleObject(m_fpsWorkerProcess,1000);
+        }
+        CloseFpsWorkerHandle();
     }
 
     void MainWindow::EnsureFpsWorkerRunning()
@@ -192,6 +204,10 @@ namespace winrt::GameLauncher::implementation
         std::error_code ec;
         std::filesystem::remove(m_fpsStatusPath, ec);
 
+        auto eventName=L"Local\\GenshinAccountSwitcher.FpsStop."+std::to_wstring(GetCurrentProcessId());
+        m_fpsStopEvent=CreateEventW(nullptr,TRUE,FALSE,eventName.c_str());
+        if(!m_fpsStopEvent){m_fpsWorkerLaunchFailed=true;return;}
+        ResetEvent(m_fpsStopEvent);
         const auto arguments = L"--parent " + std::to_wstring(GetCurrentProcessId());
         const auto workingDirectory = executable.parent_path().wstring();
 
@@ -209,12 +225,14 @@ namespace winrt::GameLauncher::implementation
         {
             const auto error = GetLastError();
             m_fpsWorkerLaunchFailed = true;
+            CloseHandle(m_fpsStopEvent);m_fpsStopEvent=nullptr;
             gas::diagnostics::TraceHresult("Fps.worker-create.failed",
                 HRESULT_FROM_WIN32(error), L"CreateProcessW failed");
             return;
         }
 
         m_fpsWorkerLaunchFailed = false;
+        m_fpsRetryAt=0;
         CloseHandle(process.hThread);
         m_fpsWorkerProcess = process.hProcess;
         gas::diagnostics::TraceStartup("Fps.worker-create.complete");
@@ -227,11 +245,13 @@ namespace winrt::GameLauncher::implementation
         if (m_fpsWorkerProcess && WaitForSingleObject(m_fpsWorkerProcess, 0) == WAIT_OBJECT_0)
         {
             CloseFpsWorkerHandle();
-            if (m_fpsRestartPending && m_fpsEnabled && !m_operationBusy && !m_fpsConfigWriteFailed)
-                EnsureFpsWorkerRunning();
+            if(m_fpsEnabled&&m_fpsRetryCount<3)m_fpsRetryAt=GetTickCount64()+2000*(m_fpsRetryCount+1);
         }
-        else if (!m_fpsWorkerProcess && m_fpsRestartPending && m_fpsEnabled && !m_operationBusy && !m_fpsConfigWriteFailed)
+        if(!m_fpsWorkerProcess&&m_fpsEnabled&&!m_operationBusy&&!m_fpsConfigWriteFailed&&!m_core.IsGameRunning(false)&&m_fpsRetryCount<3&&
+           (m_fpsRestartPending||(m_fpsRetryAt&&GetTickCount64()>=m_fpsRetryAt))){
+            ++m_fpsRetryCount;m_fpsRetryAt=GetTickCount64()+2000*(m_fpsRetryCount+1);
             EnsureFpsWorkerRunning();
+        }
 
         if (m_fpsConfigWriteFailed)
         {

@@ -26,8 +26,9 @@ internal static class Program
             var configPath = Path.Combine(dataDirectory, "fps-settings.json");
             var statusPath = Path.Combine(dataDirectory, "fps-worker-status.json");
 
+            using var stop = EventWaitHandle.OpenExisting(@"Local\GenshinAccountSwitcher.FpsStop." + parentId);
             var worker = new FpsWorker(configPath, statusPath);
-            await worker.RunAsync(parent);
+            await worker.RunAsync(parent,stop);
             return 0;
         }
         catch
@@ -111,7 +112,7 @@ internal sealed class FpsWorker(string configPath, string statusPath)
         return null;
     }
 
-    public async Task RunAsync(Process parent)
+    public async Task RunAsync(Process parent, EventWaitHandle stop)
     {
         Process? game = null;
         FpsSession? session = null;
@@ -119,7 +120,7 @@ internal sealed class FpsWorker(string configPath, string statusPath)
 
         try
         {
-            while (!parent.HasExited)
+            while (!parent.HasExited && !stop.WaitOne(0))
             {
                 if (ReadSettings() is not { } settings)
                 {
@@ -175,7 +176,7 @@ internal sealed class FpsWorker(string configPath, string statusPath)
                             {
                                 PublishStatus("connecting");
                                 var next = new FpsSession();
-                                if (next.Connect(window, fps, () => parent.HasExited))
+                                if (next.Connect(window, fps, () => parent.HasExited || stop.WaitOne(0)))
                                 {
                                     game = Process.GetProcessById(candidate.Id);
                                     session = next;

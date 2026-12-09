@@ -5,7 +5,7 @@
 #include <algorithm>
 namespace gas {
 void Session::show(std::wstring const& s){if(status!=s){status=s;Log(root,profile,s);}}
-bool Session::gameRunning(){return TargetRunning(profile.game);}
+bool Session::gameRunning(){return TargetRunning(profile.game,false);}
 void Session::stop(){reset(L"等待操作");paused=true;}
 FILETIME modified(fs::path const& p) {
     WIN32_FILE_ATTRIBUTE_DATA d{};
@@ -67,7 +67,7 @@ void Session::readOutput() {
     for(int i=0;i<16 && PeekNamedPipe(pipeRead,nullptr,0,nullptr,&avail,nullptr) && avail;i++){
         if(!ReadFile(pipeRead,b,std::min<DWORD>(avail,sizeof(b)),&got,nullptr)||!got)break;
         output.append(b,got);
-        try{auto dir=Data(root)/L"logs";fs::create_directories(dir);std::ofstream raw(dir/(profile.id+L".injector.log"),std::ios::binary|std::ios::app);raw.write(b,got);}catch(...){}
+        try{auto dir=Data(root)/L"logs";fs::create_directories(dir);auto path=dir/(profile.id+L".injector.log");RotateLog(path);std::ofstream raw(path,std::ios::binary|std::ios::app);raw.write(b,got);}catch(...){}
     }
     if(output.size()>65536)output.erase(0,output.size()-65536);
 }
@@ -102,7 +102,7 @@ void Session::observeGame(bool injected){
     show(injected?L"游戏运行中，等待 ReShade 初始化…":L"游戏运行中 · 下次启动前进入等待");
 }
 void Session::beginGame() {
-    if(gameRunning()){observeGame(stage==Stage::Armed);return;}
+    if(TargetRunning(profile.game)){observeGame(stage==Stage::Armed);return;}
     fs::path p;std::wstring effective;
     if(!launchConfig(p,effective)){pauseAuto(status);return;}
     if(!startProgram(p,effective)){pauseAuto(L"启动失败，请检查启动程序路径。");return;}
@@ -124,7 +124,7 @@ bool Session::arm(bool launchAfterReady) {
     gameLog=gp.parent_path()/L"ReShade.log";oldLog=modified(gameLog);
     confirmed=false;withShade=true;launchOnReady=launchAfterReady;
     
-    if(gameRunning()){observeGame(false);return false;}
+    if(TargetRunning(profile.game)){observeGame(false);return false;}
     if(!startInjector(ip)){pauseAuto(L"注入器启动失败，请检查日志。");return false;}
     stage=Stage::Ready;deadline=GetTickCount64()+30000;show(L"等待注入器就绪…");
     return true;
@@ -179,15 +179,20 @@ void Session::tick() {
         if(withShade&&(!child||WaitForSingleObject(child,0)!=WAIT_TIMEOUT)){
             pauseAuto(L"注入器已退出，未检测到游戏启动。");return;
         }
-        if(!wantsAuto()&&GetTickCount64()>=deadline){pauseAuto(L"等待游戏启动超时。");}
+        if(GetTickCount64()>=deadline){
+            if(wantsAuto()&&withShade&&child&&WaitForSingleObject(child,0)==WAIT_TIMEOUT){
+                stage=Stage::Armed;launchOnReady=false;show(L"启动等待超时 · 已恢复自动等待");
+            }else pauseAuto(L"等待游戏启动超时。");
+        }
     }else if(stage==Stage::Running){
         if(!gameRunning()){
             stopInjector(true);stage=Stage::Idle;
             idleAfter=GetTickCount64()+500;
             show(wantsAuto()&&!paused?L"游戏已退出，准备恢复等待":L"游戏已退出。");return;
         }
+        if(child&&WaitForSingleObject(child,0)==WAIT_OBJECT_0)stopInjector(false);
         if(withShade&&!confirmed){
-            if(freshLog()){confirmed=true;show(L"游戏运行中 · ReShade 已初始化");stopInjector(false);}
+            if(freshLog()){confirmed=true;show(L"游戏运行中 · ReShade 已初始化");}
             else if(GetTickCount64()>=deadline){
                 confirmed=true;show(L"游戏运行中 · 未检测到新的 ReShade 初始化日志");
                 stopInjector(true);

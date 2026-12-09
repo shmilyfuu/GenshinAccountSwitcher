@@ -55,21 +55,20 @@ namespace winrt::GameLauncher::implementation {
         state.hasAdl = probe.snapshot.adl.exists && !probe.snapshot.adl.data.empty();
         state.gameRunning = gameRunning;
 
-        // UID is the account identity key. A credential blob without a valid UID is
-        // deliberately left unassigned so stale ADL data cannot claim an account.
-        if (!state.hasAdl || probe.uid.empty())
-            return state;
+        if (!state.hasAdl)return state;
+        if(probe.ambiguousCredential){state.matchKind=gas::CurrentMatchKind::AmbiguousUid;return state;}
 
         auto const& accounts = m_core.Accounts();
         if (probe.exactAccountIndex >= 0 && probe.exactAccountIndex < static_cast<int>(accounts.size()))
         {
             auto const& exact = accounts[static_cast<size_t>(probe.exactAccountIndex)];
-            if (exact.uid != probe.uid)
+            if (!probe.uid.empty()&&exact.uid != probe.uid)
             {
                 state.matchKind = gas::CurrentMatchKind::Inconsistent;
                 return state;
             }
             state.accountIndex = probe.exactAccountIndex;
+            state.uid=exact.uid;
             state.matchKind = gas::CurrentMatchKind::ExactCredential;
             return state;
         }
@@ -86,15 +85,15 @@ namespace winrt::GameLauncher::implementation {
         return state;
     }
 
-    void MainWindow::RefreshUi(bool rebuildAccounts, bool showRefreshStatus)
+    void MainWindow::RefreshUi(bool rebuildAccounts, bool showRefreshStatus,bool reuseMatch)
     {
         if (!m_initialized) return;
         try
         {
-            auto probe = m_core.ProbeCurrent();
+            auto probe = m_core.ProbeCurrent(reuseMatch);
             m_lastRenderedSnapshot = probe.snapshot;
             m_haveRenderedSnapshot = true;
-            bool running = m_core.IsGameRunning();
+            bool running = m_core.IsGameRunning(!reuseMatch);
             m_currentState = ClassifyProbe(probe, running);
             auto const& accounts = m_core.Accounts();
 
@@ -261,7 +260,9 @@ namespace winrt::GameLauncher::implementation {
         const double available=list.ActualWidth();
         if(available<=0)return;
         constexpr double gap=8.0;
-        constexpr double minimumCardWidth=160.0;
+        double minimumCardWidth=160.0;
+        for(auto const& account:m_core.Accounts())
+            minimumCardWidth=(std::max)(minimumCardWidth,160.0+7.0*(std::max)(0,static_cast<int>(account.uid.size())-9));
         const int columns=available>=2*minimumCardWidth+gap?2:1;
         const double scale=Root().XamlRoot()?Root().XamlRoot().RasterizationScale():1.0;
         const double slot=std::floor(available/columns*scale)/scale;
@@ -664,7 +665,7 @@ namespace winrt::GameLauncher::implementation {
         struct BusyGuard {MainWindow* owner;~BusyGuard(){owner->m_operationBusy=false;owner->UpdateButtonStates();}} guard{this};
         if (m_selectedIndex < 0 || m_selectedIndex >= static_cast<int>(m_core.Accounts().size())) co_return;
         auto oldName = m_core.Accounts()[static_cast<size_t>(m_selectedIndex)].name;
-        auto input = co_await PromptTextAsync(L"重命名账号", L"请输入新的账号昵称：", oldName, L"");
+        auto input = co_await PromptTextAsync(L"重命名账号", L"当前账号："+oldName+L"\nUID："+m_core.Accounts()[static_cast<size_t>(m_selectedIndex)].uid+L"\n请输入新的账号昵称：", oldName, L"");
         auto name = Trim(input.c_str());
         if (name.empty() || name == oldName) co_return;
         auto result = m_core.RenameAccount(m_selectedIndex, name);
@@ -871,7 +872,7 @@ void MainWindow::RefreshAccountLayout(){
     if(show)RefreshUi(true,false);RefreshStatusBar();
 }
 bool MainWindow::IsInteractionBlocked() const{
-    if(!m_initialized||closing||installing||dialogOpen||m_operationBusy||m_settlementRunning||m_settlementFailed||m_core.IsGameRunning())return true;
+    if(!m_initialized||closing||installing||handoff||dialogOpen||m_operationBusy||m_settlementRunning||m_settlementFailed||m_core.IsGameRunning(false))return true;
     for(auto const& s:sessions)if(IsGenshin(s.get())&&(s->stage==gas::Stage::Ready||s->stage==gas::Stage::Game||s->stage==gas::Stage::Running))return true;
     return false;
 }
@@ -882,15 +883,20 @@ void MainWindow::UpdateButtonStates(){
     Navigation().IsEnabled(!installing&&!m_operationBusy);
     if(!show)return;
     RefreshAccountMarkers();
+    auto selectedName=selected?m_core.Accounts()[static_cast<size_t>(m_selectedIndex)].name:std::wstring{};
+    auto suffix=selected?L"："+selectedName:std::wstring{};
+    UpdateMenuItem().Text(H(L"更新登录态"+suffix));
+    RenameMenuItem().Text(H(L"重命名账号"+suffix));
+    DeleteMenuItem().Text(H(L"删除账号"+suffix));
     AddButton().IsEnabled(allowed);UpdateMenuItem().IsEnabled(allowed&&selected);RenameMenuItem().IsEnabled(allowed&&selected);DeleteMenuItem().IsEnabled(allowed&&selected);RestoreMenuItem().IsEnabled(allowed&&m_core.RecoveryExists());
     AccountRefreshItem().IsEnabled(!m_operationBusy&&!m_settlementRunning&&!installing);
     AccountsList().IsEnabled(!m_operationBusy&&!m_settlementRunning);
     if(current&&(current->stage==gas::Stage::Idle||current->stage==gas::Stage::Armed)){
         StartButton().IsEnabled(allowed&&gas::ValidExe(current->profile.game));
-        StartButton().Content(box_value(m_core.IsGameRunning()?L"游戏运行中":L"启动游戏"));
+        StartButton().Content(box_value(m_core.IsGameRunning(false)?L"游戏运行中":L"启动游戏"));
     }
     FpsToggle().IsEnabled(m_componentsChecked&&m_fpsComponentInstalled&&!installing&&!m_operationBusy&&!dialogOpen);
-    FpsDownloadButton().IsEnabled(!m_core.IsGameRunning()&&!installing&&!checking&&!m_operationBusy);
+    FpsDownloadButton().IsEnabled(!m_core.IsGameRunning(false)&&!installing&&!checking&&!m_operationBusy);
     FpsNumber().IsEnabled(m_fpsEnabled&&m_fpsComponentInstalled&&!installing&&!m_operationBusy);
     FpsSlider().IsEnabled(FpsNumber().IsEnabled());
 }
@@ -898,11 +904,11 @@ void MainWindow::AccountTick(){
     if(!m_initialized||closing)return;
     auto now=GetTickCount64();if(now<m_accountNextProbe)return;m_accountNextProbe=now+1000;
     try{
-        bool running=m_core.IsGameRunning();
+        bool running=m_core.IsGameRunning(false);
         if(running)m_gameWasRunning=true;
         else if(m_gameWasRunning&&!m_operationBusy&&!m_settlementRunning&&!dialogOpen&&!installing){m_gameWasRunning=false;SettleAndReconcileAsync(false);}
         RefreshFpsStatus();
-        if(IsGenshin(current)&&!m_operationBusy&&!m_settlementRunning&&!dialogOpen)RefreshUi(false,false);
+        if(IsGenshin(current)&&!m_operationBusy&&!m_settlementRunning&&!dialogOpen)RefreshUi(false,false,true);
     }catch(...){}
 }
 void MainWindow::SetStatus(std::wstring const& value){if(IsGenshin(current)){current->status=value;RefreshStatusBar();}}

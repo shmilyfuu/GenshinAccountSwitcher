@@ -36,6 +36,22 @@ void MainWindow::ResizeForNavigationPane(bool previous,bool opened){
     }
     SetWindowPos(hwnd,nullptr,x,rect.top,width,rect.bottom-rect.top,SWP_NOZORDER|SWP_NOACTIVATE);
 }
+void MainWindow::ApplySizeLock(){
+    auto presenter=AppWindow().Presenter().try_as<Microsoft::UI::Windowing::OverlappedPresenter>();
+    if(presenter){
+        if(prefs.sizeLocked&&IsZoomed(Hwnd()))presenter.Restore();
+        presenter.IsResizable(!prefs.sizeLocked);
+        presenter.IsMaximizable(!prefs.sizeLocked);
+    }
+    SizeLockButton().IsChecked(prefs.sizeLocked);
+    SizeLockIcon().Glyph(prefs.sizeLocked?L"\uE72E":L"\uE785");
+    Microsoft::UI::Xaml::Controls::ToolTipService::SetToolTip(SizeLockButton(),box_value(prefs.sizeLocked?L"解锁窗口大小":L"锁定窗口大小"));
+}
+void MainWindow::OnSizeLockClick(IInspectable const&,Microsoft::UI::Xaml::RoutedEventArgs const&){
+    if(!initialized||closing||handoff)return;
+    prefs.sizeLocked=unbox_value_or<bool>(SizeLockButton().IsChecked(),false);
+    ApplySizeLock();StorePrefs();SaveWindowPlacement();
+}
 void MainWindow::InitTray(){
     auto hwnd=Hwnd();
     taskbarCreated=RegisterWindowMessageW(L"TaskbarCreated");
@@ -100,6 +116,7 @@ LRESULT CALLBACK MainWindow::TraySubclass(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp
             if(lp==WM_RBUTTONUP){self->TrayMenu();return 0;}
         }
         if(msg==self->taskbarCreated&&self->taskbarCreated){self->InitTray();return 0;}
+        if(msg==WM_SYSCOMMAND&&self->prefs.sizeLocked&&((wp&0xfff0)==SC_SIZE||(wp&0xfff0)==SC_MAXIMIZE))return 0;
         if(msg==WM_EXITSIZEMOVE)self->SaveWindowPlacement();
         if(msg==WM_GETMINMAXINFO){
             auto result=DefSubclassProc(hwnd,msg,wp,lp);auto mm=reinterpret_cast<MINMAXINFO*>(lp);auto dpi=GetDpiForWindow(hwnd);

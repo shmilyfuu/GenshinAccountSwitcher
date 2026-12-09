@@ -470,6 +470,7 @@
                     <ColumnDefinition Width="Auto"/>
                     <ColumnDefinition Width="Auto"/>
                     <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="Auto"/>
                 </Grid.ColumnDefinitions>
                 <ProgressRing x:Name="StatusSpinner" Width="14" Height="14" IsActive="False" Visibility="Collapsed" VerticalAlignment="Center"/>
                 <TextBlock x:Name="ProgressText" Grid.Column="1" Text="就绪" Style="{StaticResource StatusTextStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
@@ -478,7 +479,10 @@
                 <Button x:Name="CancelButton" Grid.Column="4" Style="{StaticResource StatusButtonStyle}" Width="32" Padding="0" Visibility="Collapsed" AutomationProperties.Name="取消" ToolTipService.ToolTip="取消" Click="OnCancelClick">
                     <FontIcon Glyph="&#xE711;" FontSize="12"/>
                 </Button>
-                <Button x:Name="LogsButton" Grid.Column="5" Style="{StaticResource StatusButtonStyle}" Visibility="Collapsed" Click="OnLogsClick" AutomationProperties.Name="查看日志" ToolTipService.ToolTip="查看日志" Content="查看日志"/>
+                <ToggleButton x:Name="SizeLockButton" Grid.Column="5" Width="32" Height="32" MinWidth="0" MinHeight="0" Padding="0" VerticalAlignment="Center" HorizontalContentAlignment="Center" VerticalContentAlignment="Center" Click="OnSizeLockClick" AutomationProperties.Name="锁定窗口大小" ToolTipService.ToolTip="锁定窗口大小">
+                    <FontIcon x:Name="SizeLockIcon" Glyph="&#xE785;" FontSize="14"/>
+                </ToggleButton>
+                <Button x:Name="LogsButton" Grid.Column="6" Style="{StaticResource StatusButtonStyle}" Visibility="Collapsed" Click="OnLogsClick" AutomationProperties.Name="查看日志" ToolTipService.ToolTip="查看日志" Content="查看日志"/>
             </Grid>
         </Border>
         <Canvas Grid.RowSpan="2" IsHitTestVisible="False">

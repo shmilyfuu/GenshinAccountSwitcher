@@ -23,6 +23,7 @@ struct MainWindow:MainWindowT<MainWindow>{
     void OnUseLocal(IInspectable const&,Microsoft::UI::Xaml::RoutedEventArgs const&);
     void OnInstallShade(IInspectable const&,Microsoft::UI::Xaml::RoutedEventArgs const&);
     void OnResourceClick(IInspectable const&,Microsoft::UI::Xaml::RoutedEventArgs const&);
+    void OnSizeLockClick(IInspectable const&,Microsoft::UI::Xaml::RoutedEventArgs const&);
     void OnLogsClick(IInspectable const&,Microsoft::UI::Xaml::RoutedEventArgs const&);
     void OnProfileSectionClick(IInspectable const&,Microsoft::UI::Xaml::RoutedEventArgs const&);
     void OnStartClick(IInspectable const&,Microsoft::UI::Xaml::RoutedEventArgs const&);
@@ -51,6 +52,7 @@ private:
     void InitTray();
     static int MinimumWindowWidth(HWND,bool,UINT) noexcept;
     void ResizeForNavigationPane(bool previous,bool opened);
+    void ApplySizeLock();
     void RemoveTray() noexcept;
     void RestoreWindow();
     void TrayMenu();
@@ -70,14 +72,16 @@ private:
     ULONGLONG m_accountNextProbe{};
     bool m_fpsControlsReady{},m_syncingFpsControls{},m_fpsEnabled{},m_fpsComponentInstalled{},m_componentsChecked{},m_appExiting{},m_fpsRestartPending{},m_fpsConfigWriteFailed{},m_fpsWorkerLaunchFailed{};
     int m_fpsTarget{120};
-    HANDLE m_fpsWorkerProcess{};
+    HANDLE m_fpsWorkerProcess{},m_fpsStopEvent{};
+    unsigned m_fpsRetryCount{};
+    ULONGLONG m_fpsRetryAt{};
     std::filesystem::path m_fpsConfigPath,m_fpsStatusPath;
     bool IsGenshin(gas::Session const*) const;
     void InitializeAccounts();
     void AccountTick();
     void RefreshAccountLayout();
     void ResetProfileSections();
-    void RefreshUi(bool rebuildAccounts=true,bool showRefreshStatus=false);
+    void RefreshUi(bool rebuildAccounts=true,bool showRefreshStatus=false,bool reuseMatch=false);
     gas::CurrentState ClassifyProbe(gas::CurrentProbe const&,bool);
     static bool IdentitySnapshotEquals(gas::RegistrySnapshot const&,gas::RegistrySnapshot const&) noexcept;
     Microsoft::UI::Xaml::Controls::GridViewItem BuildAccountItem(int);
@@ -106,6 +110,7 @@ private:
     void RefreshFpsStatus();
     void SetFpsStatus(std::wstring const&);
     void CloseFpsWorkerHandle();
+    void StopFpsWorker();
     void DisableUnavailableFps();
     void RefreshLaunchSettingsUi();
     winrt::fire_and_forget RepairFpsAsync();
