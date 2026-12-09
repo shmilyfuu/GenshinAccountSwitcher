@@ -133,6 +133,8 @@ namespace {
  }
  void ValidateFpsSeed(fs::path const& packages,fs::path const& worker){
   CheckTree(packages);CheckTree(worker);
+  std::ifstream versionFile(packages/L"version.txt");std::string version;
+  if(!(versionFile>>version)||winrt::to_hstring(version)!=winrt::hstring(kAppVersion))throw std::runtime_error("component-layout-version");
   auto zip=packages/L"fps-worker.zip";
   if(!fs::is_regular_file(zip)||updates::Sha256(zip)!=ReadDigest(packages/L"fps-worker.zip.sha256"))throw std::runtime_error("component-layout-package");
   for(auto name:{L"GenshinFpsWorker.exe",L"UnlockerStub.dll",L"LICENSE-FPS-UNLOCKER.txt"})

@@ -94,8 +94,18 @@
                 <Setter Property="Background" Value="{ThemeResource ControlFillColorTertiaryBrush}"/>
             </Style>
         </Grid.Resources>
-        <Grid.RowDefinitions><RowDefinition Height="*"/><RowDefinition Height="40"/></Grid.RowDefinitions>
-        <NavigationView x:Name="Navigation" PaneDisplayMode="Left"
+        <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="40"/></Grid.RowDefinitions>
+        <TitleBar x:Name="AppTitleBar" Title="游戏启动管理器">
+            <TitleBar.IconSource>
+                <BitmapIconSource UriSource="ms-appx:///Assets/AppIcon.png" ShowAsMonochrome="False"/>
+            </TitleBar.IconSource>
+            <TitleBar.RightHeader>
+                <ToggleButton x:Name="SizeLockButton" Width="32" Height="28" MinWidth="0" MinHeight="0" Padding="0" VerticalAlignment="Center" HorizontalContentAlignment="Center" VerticalContentAlignment="Center" Click="OnSizeLockClick" AutomationProperties.Name="锁定窗口大小" ToolTipService.ToolTip="锁定窗口大小">
+                    <FontIcon x:Name="SizeLockIcon" Glyph="&#xE785;" FontSize="12"/>
+                </ToggleButton>
+            </TitleBar.RightHeader>
+        </TitleBar>
+        <NavigationView Grid.Row="1" x:Name="Navigation" PaneDisplayMode="Left"
             IsBackButtonVisible="Collapsed" IsSettingsVisible="True" IsPaneToggleButtonVisible="True"
             IsTitleBarAutoPaddingEnabled="False">
             <NavigationView.FooterMenuItems>
@@ -461,12 +471,11 @@
                 </Grid>
             </Grid>
         </NavigationView>
-        <Border Grid.Row="1" BorderThickness="0,1,0,0" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}">
+        <Border Grid.Row="2" BorderThickness="0,1,0,0" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}">
             <Grid x:Name="ProgressPanel" Padding="16,0,24,0" ColumnSpacing="8" VerticalAlignment="Stretch">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="Auto"/>
                     <ColumnDefinition Width="*"/>
-                    <ColumnDefinition Width="Auto"/>
                     <ColumnDefinition Width="Auto"/>
                     <ColumnDefinition Width="Auto"/>
                     <ColumnDefinition Width="Auto"/>
@@ -479,13 +488,11 @@
                 <Button x:Name="CancelButton" Grid.Column="4" Style="{StaticResource StatusButtonStyle}" Width="32" Padding="0" Visibility="Collapsed" AutomationProperties.Name="取消" ToolTipService.ToolTip="取消" Click="OnCancelClick">
                     <FontIcon Glyph="&#xE711;" FontSize="12"/>
                 </Button>
-                <ToggleButton x:Name="SizeLockButton" Grid.Column="5" Width="32" Height="32" MinWidth="0" MinHeight="0" Padding="0" VerticalAlignment="Center" HorizontalContentAlignment="Center" VerticalContentAlignment="Center" Click="OnSizeLockClick" AutomationProperties.Name="锁定窗口大小" ToolTipService.ToolTip="锁定窗口大小">
-                    <FontIcon x:Name="SizeLockIcon" Glyph="&#xE785;" FontSize="14"/>
-                </ToggleButton>
-                <Button x:Name="LogsButton" Grid.Column="6" Style="{StaticResource StatusButtonStyle}" Visibility="Collapsed" Click="OnLogsClick" AutomationProperties.Name="查看日志" ToolTipService.ToolTip="查看日志" Content="查看日志"/>
+
+                <Button x:Name="LogsButton" Grid.Column="5" Style="{StaticResource StatusButtonStyle}" Visibility="Collapsed" Click="OnLogsClick" AutomationProperties.Name="查看日志" ToolTipService.ToolTip="查看日志" Content="查看日志"/>
             </Grid>
         </Border>
-        <Canvas Grid.RowSpan="2" IsHitTestVisible="False">
+        <Canvas Grid.RowSpan="3" IsHitTestVisible="False">
             <Rectangle x:Name="DropIndicator" Height="2" RadiusX="1" RadiusY="1" Fill="{ThemeResource AccentFillColorDefaultBrush}" Visibility="Collapsed"/>
         </Canvas>
     </Grid>

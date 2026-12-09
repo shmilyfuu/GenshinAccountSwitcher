@@ -744,7 +744,7 @@ namespace gas
         return {fps,shade};
     }
 
-    OperationResult AppCore::InstallComponent(bool fps, std::wstring const& tag, updates::Progress const& progress, updates::DownloadControl* control) const
+    OperationResult AppCore::InstallComponent(bool fps, std::wstring const& tag, updates::Progress const& progress, updates::DownloadControl* control, UpdateSource source) const
     {
         fs::path stage;
         std::vector<std::pair<fs::path,fs::path>> replacements;
@@ -762,33 +762,69 @@ namespace gas
             progress(L"正在获取组件…",-1);
             if (fps)
             {
-                auto cache = FpsPackages(m_baseDirectory);
-                auto localZip = cache / L"fps-worker.zip";
-                auto localHash = cache / L"fps-worker.zip.sha256";
-                std::wstring expected;
-                if (fs::is_regular_file(localHash))
-                {
-                    std::ifstream in(localHash);
-                    std::string hash;
-                    in >> hash;
+                auto cache=FpsPackages(m_baseDirectory);
+                auto localZip=cache/L"fps-worker.zip",localHash=cache/L"fps-worker.zip.sha256",localVersion=cache/L"version.txt";
+                updates::RejectReparsePath(cache);updates::RejectReparsePath(localZip);
+                updates::RejectReparsePath(localHash);updates::RejectReparsePath(localVersion);
+                fs::create_directories(cache);
+                const std::wstring version=gas::kAppVersion;
+                auto readDigest=[](fs::path const& path){
+                    std::ifstream in(path);std::string hash;in>>hash;
                     std::transform(hash.begin(),hash.end(),hash.begin(),[](unsigned char ch){return static_cast<char>(std::tolower(ch));});
-                    if (hash.size()==64 && hash.find_first_not_of("0123456789abcdef")==std::string::npos)
-                        expected=winrt::to_hstring(hash).c_str();
-                }
+                    if(hash.size()!=64||hash.find_first_not_of("0123456789abcdef")!=std::string::npos)
+                        throw std::runtime_error("fps-checksum-format");
+                    return std::wstring(winrt::to_hstring(hash).c_str());
+                };
+                std::wstring expected;
                 bool cached=false;
-                if (!expected.empty() && fs::is_regular_file(localZip))
-                {
-                    progress(L"正在校验本地帧率组件…",-1);
-                    if (updates::Sha256(localZip)==expected)
-                    {
-                        fs::copy_file(localZip,archive);
-                        cached=true;
+                try{
+                    if(fs::is_regular_file(localZip)&&fs::is_regular_file(localHash)&&fs::is_regular_file(localVersion)&&ReadTextUtf8(localVersion)==version){
+                        expected=readDigest(localHash);
+                        progress(L"正在校验本地帧率组件…",-1);
+                        cached=updates::Sha256(localZip)==expected;
                     }
+                }catch(...){cached=false;}
+                if(control)control->Check();
+                if(cached)fs::copy_file(localZip,archive);
+                else{
+                    // The worker must match the running manager, including test releases.
+                    // Standalone recovery assets are published alongside every GitHub release.
+                    bool downloaded=false;
+                    try{
+                        auto release=updates::FindPackage(updates::Kind::Fps,version,true,progress,UpdateSource::GitHub,control);
+                        if(release){
+                            expected=updates::PackageDigest(*release,control);
+                            updates::DownloadVerified(*release,archive,progress,expected,control);
+                            downloaded=true;
+                        }
+                    }catch(updates::DownloadCancelled const&){throw;}catch(...){}
+                    if(!downloaded){
+                        if(control)control->Check();
+                        progress(L"正在获取当前版本的组件安装资源…",-1);
+                        auto release=updates::FindPackage(updates::Kind::Manager,version,true,progress,source,control);
+                        if(!release)throw std::runtime_error("fps-recovery-release-unavailable");
+                        auto managerZip=stage/L"manager.zip",managerExtracted=stage/L"manager";
+                        updates::DownloadVerified(*release,managerZip,progress,{},control);
+                        updates::Extract(managerZip,managerExtracted,progress);
+                        auto seed=managerExtracted/L"app"/L"component-seed"/L"packages"/L"FPSUnlocker";
+                        auto bundled=seed/L"fps-worker.zip",bundledHash=seed/L"fps-worker.zip.sha256";
+                        updates::RejectReparsePath(bundled);updates::RejectReparsePath(bundledHash);
+                        expected=readDigest(bundledHash);
+                        if(!fs::is_regular_file(bundled)||updates::Sha256(bundled)!=expected)
+                            throw std::runtime_error("fps-recovery-package-invalid");
+                        fs::copy_file(bundled,archive,fs::copy_options::overwrite_existing);
+                    }
+                    if(control)control->Check();
+                    if(updates::Sha256(archive)!=expected)throw std::runtime_error("fps-recovery-package-invalid");
+                    auto temp=cache/L"fps-worker.zip.part";updates::RejectReparsePath(temp);
+                    fs::copy_file(archive,temp,fs::copy_options::overwrite_existing);
+                    if(updates::Sha256(temp)!=expected)throw std::runtime_error("fps-recovery-cache-invalid");
+                    if(!MoveFileExW(temp.c_str(),localZip.c_str(),MOVEFILE_REPLACE_EXISTING|MOVEFILE_WRITE_THROUGH))
+                        throw Win32Error("fps-recovery-cache-write");
+                    AtomicWriteTextUtf8(localHash,expected);
+                    AtomicWriteTextUtf8(localVersion,version);
                 }
-                if (!cached)
-                {
-                    throw std::runtime_error("fps-recovery-package-missing-or-invalid");
-                }
+                installedTag=version;
             }
             else
             {
@@ -870,6 +906,14 @@ namespace gas
             }
             if(fps?!FpsMissingFiles().empty():!LocalReShadeInstalled())
                 throw std::runtime_error("component-install-incomplete");
+            if(fps){
+                std::wstring manifest;
+                for(auto const& relative:files)
+                    manifest+=updates::Sha256(target/relative)+L"  "+relative.wstring()+L"\n";
+                auto manifestPath=FpsPackages(m_baseDirectory)/L"checksums.sha256";
+                updates::RejectReparsePath(manifestPath);
+                AtomicWriteTextUtf8(manifestPath,manifest);
+            }
             progress(L"组件安装完成",1);
             updates::RemoveFinishedStage(stage);
             Log(L"Component",fps?L"FPS | Installed":L"ReShade | Installed "+installedTag);

@@ -74,6 +74,8 @@ jobs:
           $layout = 'game-launcher/src/package'
           New-Item "$layout/app" -ItemType Directory -Force | Out-Null
           Copy-Item "$dist/*" "$layout/app" -Recurse -Force
+          New-Item "$layout/app/Assets" -ItemType Directory -Force | Out-Null
+          Copy-Item 'game-launcher/src/Assets/AppIcon.png' "$layout/app/Assets/AppIcon.png" -Force
           Copy-Item 'game-launcher/src/bootstrap/GameLauncher.exe' "$layout/GameLauncher.exe"
           & ./game-launcher/src/VerifyAppIcon.ps1 -PackageRoot $layout
           & ./game-launcher/src/VerifyRuntime.ps1 -PackageRoot $layout
@@ -85,6 +87,7 @@ jobs:
           $zip = Join-Path $packages 'fps-worker.zip'
           Compress-Archive -Path "$worker/*" -DestinationPath $zip -Force
           (Get-FileHash $zip -Algorithm SHA256).Hash.ToLowerInvariant() | Set-Content -NoNewline -Encoding ascii "$zip.sha256"
+          'v1.0.0-test.21' | Set-Content -NoNewline -Encoding ascii (Join-Path $packages 'version.txt')
           Get-ChildItem $worker -File | Sort-Object Name | ForEach-Object {
               "{0}  {1}" -f (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant(), $_.Name
           } | Set-Content -Encoding ascii (Join-Path $packages 'checksums.sha256')
@@ -95,6 +98,7 @@ jobs:
               if (Test-Path "$layout/app/$n") { throw "Unexpected legacy component directory: $n" }
           }
           New-Item release -ItemType Directory -Force | Out-Null
+          Copy-Item $zip,"$zip.sha256" release/
           Compress-Archive -Path "$layout/*" -DestinationPath 'release/GameLauncher-Windows-x64.zip' -Force
           $hash = (Get-FileHash 'release/GameLauncher-Windows-x64.zip' -Algorithm SHA256).Hash.ToLowerInvariant()
           "$hash  GameLauncher-Windows-x64.zip" | Set-Content -Encoding ascii 'release/GameLauncher-Windows-x64.zip.sha256'
@@ -104,15 +108,15 @@ jobs:
           path: release/*
           if-no-files-found: error
       - name: Publish GitHub test release
-        if: github.event_name == 'push' && (github.event.head_commit.message == 'Release Game Launcher v1.0.0-test.20' || github.event.head_commit.message == 'Release GitHub CNB Game Launcher v1.0.0-test.20')
+        if: github.event_name == 'push' && (github.event.head_commit.message == 'Release Game Launcher v1.0.0-test.21' || github.event.head_commit.message == 'Release GitHub CNB Game Launcher v1.0.0-test.21')
         env:
           GH_TOKEN: ${{ github.token }}
         shell: pwsh
         run: |
-          gh release create game-launcher-v1.0.0-test.20 release/GameLauncher-Windows-x64.zip release/GameLauncher-Windows-x64.zip.sha256 --repo $env:GITHUB_REPOSITORY --target $env:GITHUB_SHA --title "游戏启动管理器 v1.0.0-test.20" --notes "Windows x64" --prerelease --latest=false
+          gh release create game-launcher-v1.0.0-test.21 release/GameLauncher-Windows-x64.zip release/GameLauncher-Windows-x64.zip.sha256 release/fps-worker.zip release/fps-worker.zip.sha256 --repo $env:GITHUB_REPOSITORY --target $env:GITHUB_SHA --title "游戏启动管理器 v1.0.0-test.21" --notes "Windows x64" --prerelease --latest=false
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
   cnb:
-    if: github.event_name == 'push' && github.event.head_commit.message == 'Release GitHub CNB Game Launcher v1.0.0-test.20'
+    if: github.event_name == 'push' && github.event.head_commit.message == 'Release GitHub CNB Game Launcher v1.0.0-test.21'
     needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 65
@@ -132,7 +136,7 @@ jobs:
           CNB_TOKEN: ${{ secrets.CNB_TOKEN }}
           CNB_REPO: ${{ vars.CNB_REPO }}
           CNB_BRANCH: ${{ vars.CNB_BRANCH }}
-          VERSION: v1.0.0-test.20
+          VERSION: v1.0.0-test.21
         run: |
           python3 -m pip install requests
           python3 .github/scripts/test-publish-game-launcher-cnb.py

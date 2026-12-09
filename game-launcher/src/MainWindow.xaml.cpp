@@ -107,6 +107,8 @@ IconElement ExeIcon(fs::path const& path){
 namespace winrt::GameLauncher::implementation {
 MainWindow::MainWindow(){
     InitializeComponent();
+    ExtendsContentIntoTitleBar(true);
+    SetTitleBar(AppTitleBar());
     Navigation().OpenPaneLength(gas::kExpandedPaneWidth);
     Navigation().CompactPaneLength(gas::kCompactPaneWidth);
     auto resources=Navigation().Resources();

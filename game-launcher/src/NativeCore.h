@@ -126,7 +126,7 @@ namespace gas
         bool LocalReShadeInstalled() const;
         std::wstring FpsMissingFiles() const;
         OperationResult InstallComponent(bool fps, std::wstring const& tag, updates::Progress const& progress,
-                                         updates::DownloadControl* control) const;
+                                         updates::DownloadControl* control, UpdateSource source=UpdateSource::GitHub) const;
         std::wstring LocalReShadeRelease() const;
         std::pair<std::wstring,std::wstring> VerifyInstalledComponents() const;
         std::wstring LocalReShadeMissingFiles() const;
