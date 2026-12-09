@@ -132,8 +132,11 @@ void MainWindow::OnLoaded(IInspectable const&,RoutedEventArgs const&){
     gas::diagnostics::TraceStartup("MainWindow.loaded.begin");
     bool loaded=false;
     try{
-        root=gas::Root();gas::updates::CleanupFinishedUpdates(root);
-        std::wstring warnings;prefs=gas::LoadPreferences(root,&warnings);for(auto& p:gas::LoadProfiles(root,warnings)){if(p.frameworkName.empty()&&!gas::TargetRunning(p.game))try{auto migrated=p;gas::SaveProfile(root,migrated);p=std::move(migrated);if(p.shade&&shade::missing(gas::Injector(root,p).parent_path()).empty())try{gas::Log(root,p,gas::PrepareIni(root,p));}catch(...){gas::Log(root,p,L"ReShade.ini 检查失败："+Error());}}catch(...){warnings+=p.name+L" 框架目录迁移失败；";}AddSession(std::move(p));}
+        root=gas::Root();
+        const bool layoutMigrated=gas::MigrateComponentLayout(root);
+        gas::updates::CleanupFinishedUpdates(root);
+        std::wstring warnings;prefs=gas::LoadPreferences(root,&warnings);for(auto& p:gas::LoadProfiles(root,warnings)){if(p.frameworkName.empty()&&!gas::TargetRunning(p.game))try{auto migrated=p;gas::SaveProfile(root,migrated);p=std::move(migrated);if(p.shade&&shade::missing(gas::Injector(root,p).parent_path()).empty())try{gas::Log(root,p,gas::PrepareIni(root,p));}catch(...){gas::Log(root,p,L"ReShade.ini 检查失败："+Error());}}catch(...){warnings+=p.name+L" 框架目录迁移失败；";}if(layoutMigrated&&p.shade&&gas::ValidExe(p.game)&&!gas::TargetRunning(p.game)&&shade::missing(gas::Injector(root,p).parent_path()).empty())try{gas::Log(root,p,gas::PrepareIni(root,p));}catch(...){warnings+=p.name+L" ReShade 路径检查失败；";}
+        AddSession(std::move(p));}
         InitializeAccounts();
         auto rank=[&](auto const& s){return std::find(prefs.order.begin(),prefs.order.end(),s->profile.id)-prefs.order.begin();};
         std::stable_sort(sessions.begin(),sessions.end(),[&](auto const& a,auto const& b){return rank(a)<rank(b);});

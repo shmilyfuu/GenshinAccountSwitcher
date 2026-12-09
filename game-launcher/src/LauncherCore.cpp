@@ -15,7 +15,11 @@ using namespace winrt::Windows::Data::Json;
 namespace gas {
 fs::path Root(){std::wstring b(32768,L'\0');auto n=GetModuleFileNameW(nullptr,b.data(),(DWORD)b.size());if(!n||n>=b.size())throw std::runtime_error("module-path");b.resize(n);auto dir=fs::path(b).parent_path();if(_wcsicmp(dir.filename().c_str(),L"app")==0&&fs::is_regular_file(dir.parent_path()/L"GameLauncher.exe"))return dir.parent_path();return dir;}
 fs::path Data(fs::path const& r){return r/L"data";}
-fs::path Framework(fs::path const& r,Profile const& p){return r/L"OpenHoYoShade"/(p.frameworkName.empty()?p.id:p.frameworkName);}
+fs::path FpsPackages(fs::path const& r){return r/L"packages"/L"FPSUnlocker";}
+fs::path FpsPlugin(fs::path const& r){return r/L"plugins"/L"FPSUnlocker";}
+fs::path ShadePackages(fs::path const& r){return r/L"packages"/L"OpenHoYoShade";}
+fs::path ShadePlugins(fs::path const& r){return r/L"plugins"/L"OpenHoYoShade";}
+fs::path Framework(fs::path const& r,Profile const& p){return ShadePlugins(r)/(p.frameworkName.empty()?p.id:p.frameworkName);}
 fs::path Injector(fs::path const& r,Profile const& p){return p.injector.empty()?Framework(r,p)/L"inject.exe":fs::path(p.injector);}
 std::wstring NewId(){GUID g{};winrt::check_hresult(CoCreateGuid(&g));wchar_t b[40]{};StringFromGUID2(g,b,40);return b;}
 bool SameName(std::wstring const& a,std::wstring const& b){return _wcsicmp(a.c_str(),b.c_str())==0;}
@@ -55,6 +59,136 @@ void Write(fs::path const& p,JsonObject const& j){
 }
 std::wstring S(JsonObject const& j,wchar_t const* k){return j.GetNamedString(k,L"").c_str();}
 void Set(JsonObject const& j,wchar_t const* k,std::wstring const& v){j.SetNamedValue(k,JsonValue::CreateStringValue(winrt::hstring(v)));}
+namespace {
+ void CheckTree(fs::path const& path){
+  updates::RejectReparsePath(path);
+  if(!fs::exists(path))return;
+  if(!fs::is_directory(path))throw std::runtime_error("component-layout-directory");
+  for(auto const& e:fs::recursive_directory_iterator(path)){
+   updates::RejectReparsePath(e.path());
+   if(!e.is_directory()&&!e.is_regular_file())throw std::runtime_error("component-layout-entry");
+  }
+ }
+ void MoveLayoutFile(fs::path const& source,fs::path const& target,DWORD flags=0){
+  updates::RejectReparsePath(source);updates::RejectReparsePath(target);
+  fs::create_directories(target.parent_path());
+  if(!MoveFileExW(source.c_str(),target.c_str(),flags|MOVEFILE_WRITE_THROUGH))
+   throw std::runtime_error("component-layout-move");
+ }
+ void CopyLayoutFile(fs::path const& source,fs::path const& target){
+  updates::RejectReparsePath(source);updates::RejectReparsePath(target);
+  if(fs::is_regular_file(target)&&updates::Sha256(source)==updates::Sha256(target))return;
+  auto temporary=target;temporary+=L".layout-tmp";
+  updates::RejectReparsePath(temporary);fs::create_directories(target.parent_path());
+  fs::copy_file(source,temporary,fs::copy_options::overwrite_existing);
+  if(updates::Sha256(source)!=updates::Sha256(temporary))throw std::runtime_error("component-layout-copy");
+  MoveLayoutFile(temporary,target,MOVEFILE_REPLACE_EXISTING);
+ }
+ void MergeLayoutTree(fs::path const& source,fs::path const& target,fs::path const& conflicts,bool strict){
+  CheckTree(source);CheckTree(target);
+  if(!fs::exists(source))return;
+  if(!fs::exists(target)){MoveLayoutFile(source,target);return;}
+  std::vector<fs::path> files,dirs;
+  for(auto const& e:fs::recursive_directory_iterator(source)){
+   auto rel=e.path().lexically_relative(source),destination=target/rel;
+   updates::RejectReparsePath(destination);
+   if(e.is_directory()){
+    if(fs::exists(destination)&&!fs::is_directory(destination))throw std::runtime_error("component-layout-conflict");
+    dirs.push_back(rel);
+   }else{
+    if(fs::exists(destination)&&(!fs::is_regular_file(destination)||(strict&&updates::Sha256(e.path())!=updates::Sha256(destination))))
+     throw std::runtime_error("component-layout-conflict");
+    files.push_back(rel);
+   }
+  }
+  for(auto const& rel:dirs)fs::create_directories(target/rel);
+  for(auto const& rel:files){
+   auto from=source/rel,to=target/rel;
+   if(!fs::exists(to))MoveLayoutFile(from,to);
+   else if(updates::Sha256(from)==updates::Sha256(to))fs::remove(from);
+   else MoveLayoutFile(from,conflicts/rel);
+  }
+  std::sort(dirs.begin(),dirs.end(),[](auto const& a,auto const& b){return a.native().size()>b.native().size();});
+  for(auto const& rel:dirs)if(fs::is_empty(source/rel))fs::remove(source/rel);
+  if(fs::is_empty(source))fs::remove(source);
+ }
+ bool RebaseInjector(fs::path const& root,std::wstring& value){
+  if(value.empty())return false;
+  auto path=fs::path(value).lexically_normal();
+  if(!path.is_absolute())return false;
+  auto old=(root/L"OpenHoYoShade").lexically_normal();
+  auto i=old.begin(),j=path.begin();
+  for(;i!=old.end();++i,++j)if(j==path.end()||!SameName(i->wstring(),j->wstring()))return false;
+  fs::path rel;for(;j!=path.end();++j)rel/=*j;
+  if(rel.empty())return false;
+  auto moved=ShadePlugins(root)/rel;
+  updates::RejectReparsePath(moved);
+  if(!fs::is_regular_file(moved))return false;
+  value=moved.wstring();return true;
+ }
+ std::wstring ReadDigest(fs::path const& path){
+  updates::RejectReparsePath(path);std::ifstream in(path);std::string hash;in>>hash;
+  if(hash.size()!=64||hash.find_first_not_of("0123456789abcdef")!=std::string::npos)throw std::runtime_error("component-layout-digest");
+  return winrt::to_hstring(hash).c_str();
+ }
+ void ValidateFpsSeed(fs::path const& packages,fs::path const& worker){
+  CheckTree(packages);CheckTree(worker);
+  auto zip=packages/L"fps-worker.zip";
+  if(!fs::is_regular_file(zip)||updates::Sha256(zip)!=ReadDigest(packages/L"fps-worker.zip.sha256"))throw std::runtime_error("component-layout-package");
+  for(auto name:{L"GenshinFpsWorker.exe",L"UnlockerStub.dll",L"LICENSE-FPS-UNLOCKER.txt"})
+   if(!fs::is_regular_file(worker/name))throw std::runtime_error("component-layout-worker");
+  auto manifest=packages/L"checksums.sha256";updates::RejectReparsePath(manifest);
+  std::ifstream in(manifest);std::string line;std::set<fs::path> checked;
+  while(std::getline(in,line)){
+   std::istringstream stream(line);std::string hash,name;stream>>hash>>name;
+   fs::path rel(winrt::to_hstring(name).c_str());
+   if(rel.empty()||rel.has_root_path()||rel.has_parent_path()||hash.size()!=64||hash.find_first_not_of("0123456789abcdef")!=std::string::npos||!checked.insert(rel).second)
+    throw std::runtime_error("component-layout-manifest");
+   auto file=worker/rel;updates::RejectReparsePath(file);
+   if(!fs::is_regular_file(file)||updates::Sha256(file)!=winrt::to_hstring(hash).c_str())throw std::runtime_error("component-layout-worker-hash");
+  }
+  for(auto const& e:fs::recursive_directory_iterator(worker))
+   if(e.is_regular_file()&&!checked.contains(e.path().lexically_relative(worker)))throw std::runtime_error("component-layout-manifest-incomplete");
+  if(checked.empty())throw std::runtime_error("component-layout-manifest-empty");
+ }
+}
+bool MigrateComponentLayout(fs::path const& root){
+ auto app=root/L"app",seed=app/L"component-seed",oldShade=root/L"OpenHoYoShade",oldCache=root/L"components";
+ auto oldWorker=app/L"fps-worker",oldFpsCache=app/L"components";
+ auto recovery=Data(root)/L"recovery"/L"component-layout"/NewId();
+ const bool pending=fs::exists(seed)||fs::exists(oldShade)||fs::exists(oldCache)||fs::exists(oldWorker)||fs::exists(oldFpsCache);
+ if(pending&&(TargetRunning(L"YuanShen.exe")||TargetRunning(L"GenshinFpsWorker.exe")||ConfiguredGameRunning(root)))
+  throw std::runtime_error("component-layout-game-running");
+ if(fs::exists(seed)){
+  auto packageSource=seed/L"packages"/L"FPSUnlocker",workerSource=seed/L"plugins"/L"FPSUnlocker";
+  ValidateFpsSeed(packageSource,workerSource);
+  CheckTree(FpsPackages(root));CheckTree(FpsPlugin(root));
+  for(auto const& e:fs::directory_iterator(workerSource))if(e.is_regular_file())CopyLayoutFile(e.path(),FpsPlugin(root)/e.path().filename());
+  for(auto const& e:fs::directory_iterator(packageSource))if(e.is_regular_file())CopyLayoutFile(e.path(),FpsPackages(root)/e.path().filename());
+  auto consumed=app/L"component-seed-consumed";CheckTree(consumed);
+  if(fs::exists(consumed))fs::remove_all(consumed);
+  MoveLayoutFile(seed,consumed);fs::remove_all(consumed);
+ }
+ auto consumed=app/L"component-seed-consumed";CheckTree(consumed);if(fs::exists(consumed))fs::remove_all(consumed);
+ MergeLayoutTree(oldWorker,FpsPlugin(root),recovery/L"fps-worker",false);
+ MergeLayoutTree(oldFpsCache,FpsPackages(root),recovery/L"fps-packages",false);
+ MergeLayoutTree(oldCache,ShadePackages(root),recovery/L"shade-packages",false);
+ MergeLayoutTree(oldShade,ShadePlugins(root),recovery/L"shade",true);
+ for(auto const& dir:{FpsPackages(root),FpsPlugin(root),ShadePackages(root),ShadePlugins(root)}){
+  updates::RejectReparsePath(dir);fs::create_directories(dir);
+ }
+ auto configs=Data(root)/L"configs";updates::RejectReparsePath(configs);
+ bool rebased=false;
+ if(fs::is_directory(configs))for(auto const& e:fs::directory_iterator(configs)){
+  if(!e.is_regular_file()||!SameName(e.path().extension().wstring(),L".json"))continue;
+  updates::RejectReparsePath(e.path());
+  JsonObject j;
+  try{j=Read(e.path());}catch(...){continue;}
+  auto injector=S(j,L"injector");
+  if(RebaseInjector(root,injector)){Set(j,L"injector",injector);Write(e.path(),j);rebased=true;}
+ }
+ return pending||rebased;
+}
 std::vector<Profile> LoadProfiles(fs::path const& r,std::wstring& warnings){
  auto dir=Data(r)/L"configs";updates::RejectReparsePath(dir);fs::create_directories(dir);std::vector<Profile> result;
  for(auto const& e:fs::directory_iterator(dir)){
@@ -83,7 +217,7 @@ void SaveProfile(fs::path const& r,Profile& p){
  if(p.frameworkName.empty()){
 
   std::wstring warnings;auto profiles=LoadProfiles(r,warnings);
-  auto stem=FrameworkStem(p);auto parent=r/L"OpenHoYoShade";updates::RejectReparsePath(parent);
+  auto stem=FrameworkStem(p);auto parent=ShadePlugins(r);updates::RejectReparsePath(parent);
   oldDir=parent/p.id;
   if(fs::exists(oldDir)&&TargetRunning(p.game))throw std::runtime_error("game-running-framework-migration");
   for(unsigned i=1;;++i){

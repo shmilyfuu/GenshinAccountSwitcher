@@ -11,9 +11,16 @@ Windows x64 · WinUI 3 · Windows App SDK 1.7
 3. 原神页面可保存当前账号，通过账号卡片中的“切换”按钮切换登录态；“启动游戏”启动实际登录的账号。游戏运行期间禁止修改登录凭据。
 4. ReShade 和帧率解锁可按需开启；可在设置中选择关闭窗口时的行为；收至托盘后可恢复主窗口或退出。底部锁形按钮用于锁定窗口尺寸，导航栏仍可展开和收起。
 
+## 目录结构
+
+- `app/`：管理器程序、运行库及资源。
+- `packages/FPSUnlocker/`、`packages/OpenHoYoShade/`：组件安装包及校验文件。
+- `plugins/FPSUnlocker/`、`plugins/OpenHoYoShade/`：组件运行文件及各游戏的独立框架。
+- `data/`：配置、账号凭据、日志、恢复与更新数据。
+
 ## 数据迁移
 
-迁移前退出两个旧版应用及所有游戏，并备份原始目录。旧游戏启动管理器的 data/configs、data/settings.json 和 OpenHoYoShade 下的独立框架可以复制到新目录。旧原神账号管理器的 data/accounts.json、data/accounts、data/recovery 和 data/fps-settings.json 可以复制到新目录；账号凭据继续使用原 Windows 用户的 DPAPI 加密。若从旧原神账号管理器迁移且新目录尚无设置，可复制 data/settings.json。原神独立框架可以复制到 OpenHoYoShade/YuanShen；已有通用启动配置时应以配置实际框架路径为准。合并两个来源时，请先确认目标目录不存在同名文件，不直接覆盖不同配置。
+迁移前退出两个旧版应用及所有游戏，并备份原始目录。旧游戏启动管理器的 data/configs、data/settings.json 和 OpenHoYoShade 下的独立框架可以复制到新目录。旧原神账号管理器的 data/accounts.json、data/accounts、data/recovery 和 data/fps-settings.json 可以复制到新目录；账号凭据继续使用原 Windows 用户的 DPAPI 加密。若从旧原神账号管理器迁移且新目录尚无设置，可复制 data/settings.json。原神独立框架可以复制到 plugins/OpenHoYoShade/YuanShen；已有通用启动配置时应以配置实际框架路径为准。合并两个来源时，请先确认目标目录不存在同名文件，不直接覆盖不同配置。旧版组件目录在首次启动时自动迁移，组件载荷校验并部署后清理。遇到不同内容的框架同名文件时保留原文件并停止迁移；其他缓存或旧组件冲突文件保留在 data/recovery/component-layout。
 
 ## 更新
 

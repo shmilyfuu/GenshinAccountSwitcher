@@ -194,7 +194,7 @@ namespace winrt::GameLauncher::implementation
         }
 
         m_fpsRestartPending = false;
-        auto executable = m_core.BaseDirectory() / L"app" / L"fps-worker" / L"GenshinFpsWorker.exe";
+        auto executable = gas::FpsPlugin(m_core.BaseDirectory()) / L"GenshinFpsWorker.exe";
         if (!m_fpsComponentInstalled || !m_core.FpsMissingFiles().empty())
         {
             m_fpsWorkerLaunchFailed = true;

@@ -64,22 +64,11 @@ jobs:
           Copy-Item $dll .\game-launcher\src\dist\fps-worker\UnlockerStub.dll
           Copy-Item .\fps-upstream\LICENSE .\game-launcher\src\dist\fps-worker\LICENSE-FPS-UNLOCKER.txt
 
-      - name: Prepare FPS recovery package
-        shell: pwsh
-        run: |
-          $dist = '.\game-launcher\src\dist'
-          $components = Join-Path $dist 'components'
-          New-Item -ItemType Directory -Path $components -Force | Out-Null
-          $zip = Join-Path $components 'fps-worker.zip'
-          Compress-Archive -Path "$dist\fps-worker\*" -DestinationPath $zip -Force
-          (Get-FileHash $zip -Algorithm SHA256).Hash.ToLowerInvariant() | Set-Content -NoNewline -Encoding ascii "$zip.sha256"
-
-
       - name: Package test build
         shell: pwsh
         run: |
           $dist = 'game-launcher/src/dist'
-          foreach ($n in @('GameLauncher.exe','resources.pri','fps-worker/GenshinFpsWorker.exe','fps-worker/UnlockerStub.dll','components/fps-worker.zip')) { if (!(Test-Path "$dist/$n")) { throw "Missing $n" } }
+          foreach ($n in @('GameLauncher.exe','resources.pri','fps-worker/GenshinFpsWorker.exe','fps-worker/UnlockerStub.dll','fps-worker/LICENSE-FPS-UNLOCKER.txt')) { if (!(Test-Path "$dist/$n")) { throw "Missing $n" } }
           Remove-Item "$dist/*.lib","$dist/*.exp" -ErrorAction SilentlyContinue
           foreach ($n in @('Microsoft.UI.Xaml.dll','Microsoft.WindowsAppRuntime.dll')) { if (!(Test-Path "$dist/$n")) { throw "Missing runtime: $n" } }
           $layout = 'game-launcher/src/package'
@@ -88,6 +77,23 @@ jobs:
           Copy-Item 'game-launcher/src/bootstrap/GameLauncher.exe' "$layout/GameLauncher.exe"
           & ./game-launcher/src/VerifyAppIcon.ps1 -PackageRoot $layout
           & ./game-launcher/src/VerifyRuntime.ps1 -PackageRoot $layout
+          $seed = Join-Path $layout 'app/component-seed'
+          $worker = Join-Path $seed 'plugins/FPSUnlocker'
+          $packages = Join-Path $seed 'packages/FPSUnlocker'
+          New-Item (Split-Path $worker -Parent),$packages -ItemType Directory -Force | Out-Null
+          Move-Item "$layout/app/fps-worker" $worker
+          $zip = Join-Path $packages 'fps-worker.zip'
+          Compress-Archive -Path "$worker/*" -DestinationPath $zip -Force
+          (Get-FileHash $zip -Algorithm SHA256).Hash.ToLowerInvariant() | Set-Content -NoNewline -Encoding ascii "$zip.sha256"
+          Get-ChildItem $worker -File | Sort-Object Name | ForEach-Object {
+              "{0}  {1}" -f (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant(), $_.Name
+          } | Set-Content -Encoding ascii (Join-Path $packages 'checksums.sha256')
+          foreach ($n in @('GenshinFpsWorker.exe','UnlockerStub.dll','LICENSE-FPS-UNLOCKER.txt')) {
+              if (!(Test-Path "$worker/$n")) { throw "Missing component: $n" }
+          }
+          foreach ($n in @('components','fps-worker')) {
+              if (Test-Path "$layout/app/$n") { throw "Unexpected legacy component directory: $n" }
+          }
           New-Item release -ItemType Directory -Force | Out-Null
           Compress-Archive -Path "$layout/*" -DestinationPath 'release/GameLauncher-Windows-x64.zip' -Force
           $hash = (Get-FileHash 'release/GameLauncher-Windows-x64.zip' -Algorithm SHA256).Hash.ToLowerInvariant()
@@ -98,15 +104,15 @@ jobs:
           path: release/*
           if-no-files-found: error
       - name: Publish GitHub test release
-        if: github.event_name == 'push' && (github.event.head_commit.message == 'Release Game Launcher v1.0.0-test.18' || github.event.head_commit.message == 'Release GitHub CNB Game Launcher v1.0.0-test.18')
+        if: github.event_name == 'push' && (github.event.head_commit.message == 'Release Game Launcher v1.0.0-test.19' || github.event.head_commit.message == 'Release GitHub CNB Game Launcher v1.0.0-test.19')
         env:
           GH_TOKEN: ${{ github.token }}
         shell: pwsh
         run: |
-          gh release create game-launcher-v1.0.0-test.18 release/GameLauncher-Windows-x64.zip release/GameLauncher-Windows-x64.zip.sha256 --repo $env:GITHUB_REPOSITORY --target $env:GITHUB_SHA --title "游戏启动管理器 v1.0.0-test.18" --notes "Windows x64" --prerelease --latest=false
+          gh release create game-launcher-v1.0.0-test.19 release/GameLauncher-Windows-x64.zip release/GameLauncher-Windows-x64.zip.sha256 --repo $env:GITHUB_REPOSITORY --target $env:GITHUB_SHA --title "游戏启动管理器 v1.0.0-test.19" --notes "Windows x64" --prerelease --latest=false
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
   cnb:
-    if: github.event_name == 'push' && github.event.head_commit.message == 'Release GitHub CNB Game Launcher v1.0.0-test.18'
+    if: github.event_name == 'push' && github.event.head_commit.message == 'Release GitHub CNB Game Launcher v1.0.0-test.19'
     needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 65
@@ -126,7 +132,7 @@ jobs:
           CNB_TOKEN: ${{ secrets.CNB_TOKEN }}
           CNB_REPO: ${{ vars.CNB_REPO }}
           CNB_BRANCH: ${{ vars.CNB_BRANCH }}
-          VERSION: v1.0.0-test.18
+          VERSION: v1.0.0-test.19
         run: |
           python3 -m pip install requests
           python3 .github/scripts/test-publish-game-launcher-cnb.py

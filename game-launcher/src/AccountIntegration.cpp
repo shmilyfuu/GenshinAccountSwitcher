@@ -859,7 +859,7 @@ void MainWindow::InitializeAccounts(){
     if(std::none_of(sessions.begin(),sessions.end(),[this](auto const& s){return IsGenshin(s.get());})){
         gas::Profile p;p.id=gas::NewId();p.name=L"原神";p.genshin=true;p.game=m_core.ResolveGameExecutable();p.frameworkName=L"YuanShen";
         for(unsigned i=2;fs::exists(gas::Data(root)/L"configs"/(p.name+L".json"));++i)p.name=L"原神 "+std::to_wstring(i);
-        if(fs::exists(root/L"OpenHoYoShade"/L"inject.exe")&&!fs::exists(root/L"OpenHoYoShade"/L"YuanShen"/L"inject.exe"))p.injector=(root/L"OpenHoYoShade"/L"inject.exe").wstring();
+        if(fs::exists(gas::ShadePlugins(root)/L"inject.exe")&&!fs::exists(gas::ShadePlugins(root)/L"YuanShen"/L"inject.exe"))p.injector=(gas::ShadePlugins(root)/L"inject.exe").wstring();
         p.shade=m_core.LocalReShadeEnabled();p.autoWait=m_core.LocalReShadeAutoWait();
         gas::SaveProfile(root,p);AddSession(std::move(p));
     }

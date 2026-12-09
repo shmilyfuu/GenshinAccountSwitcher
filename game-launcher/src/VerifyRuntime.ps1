@@ -29,7 +29,9 @@ while ($queue.Count) {
         if ($binary -eq (Join-Path $root 'GameLauncher.exe')) {
             throw "Bootstrap must not depend on external CRT: $dll"
         }
-        $destination = Join-Path $app $dll
+        $binaryDirectory = Split-Path $binary -Parent
+        $workerRoot = Join-Path $app 'fps-worker'
+        $destination = if ($binaryDirectory -eq $workerRoot) { Join-Path $workerRoot $dll } else { Join-Path $app $dll }
         if (!(Test-Path $destination)) {
             if (!$redist) { throw "VC++ redistributable directory not found: $dll" }
             $source = Join-Path $redist.FullName $dll

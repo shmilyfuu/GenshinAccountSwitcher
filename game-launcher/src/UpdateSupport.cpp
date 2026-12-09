@@ -408,7 +408,7 @@ namespace gas::updates
                 auto rel=e.path().lexically_relative(dir);
                 if(rel.empty()||rel.is_absolute())throw std::runtime_error("update-path");
                 auto first=Lower(rel.begin()->wstring());
-                if(first==L"data"||first==L"openhoyoshade"||first==L"components"||first.starts_with(L".app-update-")||
+                if(first==L"data"||first==L"openhoyoshade"||first==L"components"||first==L"packages"||first==L"plugins"||first.starts_with(L".app-update-")||
                    first.starts_with(L".component-"))throw std::runtime_error("update-protected-path");
                 files.push_back(rel);
             }
@@ -630,7 +630,7 @@ namespace gas::updates
                         if(part==L"."||part==L".."||part.empty()||part.wstring().find(L':')!=std::wstring::npos)safe=false;
                     if(!safe)continue;
                     auto first=Lower(rel.begin()->wstring());
-                    if(first==L"app"||first==L"data"||first==L"openhoyoshade"||first==L"components"||
+                    if(first==L"app"||first==L"data"||first==L"openhoyoshade"||first==L"components"||first==L"packages"||first==L"plugins"||
                        first==L"gamelauncher.exe"||first.starts_with(L".app-update-")||first.starts_with(L".component-"))continue;
                     auto target=root/rel;
                     RejectReparsePath(target);

@@ -250,7 +250,7 @@ namespace gas
                 if(fs::exists(destination))destination=tools/L"legacy"/name;
                 if(!fs::exists(destination)){fs::create_directories(destination.parent_path());fs::rename(old,destination);}
             }
-            auto old=m_baseDirectory/L"checksums.sha256",current=m_baseDirectory/L"app"/L"components"/L"checksums.sha256";
+            auto old=m_baseDirectory/L"checksums.sha256",current=FpsPackages(m_baseDirectory)/L"checksums.sha256";
             if(fs::is_regular_file(old))
             {
                 updates::RejectReparsePath(old);updates::RejectReparsePath(current);
@@ -655,7 +655,7 @@ namespace gas
 
     fs::path AppCore::LocalReShadeDirectory() const
     {
-        return m_baseDirectory / L"OpenHoYoShade";
+        return ShadePlugins(m_baseDirectory);
     }
 
     std::wstring AppCore::LocalReShadeMissingFiles() const
@@ -674,7 +674,7 @@ namespace gas
         for (auto name : { L"GenshinFpsWorker.exe", L"UnlockerStub.dll", L"LICENSE-FPS-UNLOCKER.txt" })
         {
             std::error_code ec;
-            if (!fs::is_regular_file(m_baseDirectory / L"app" / L"fps-worker" / name, ec) || ec)
+            if (!fs::is_regular_file(FpsPlugin(m_baseDirectory) / name, ec) || ec)
             {
                 if (!missing.empty()) missing += L"\n";
                 missing += name;
@@ -702,7 +702,7 @@ namespace gas
         {
             try
             {
-                const auto file = m_baseDirectory / L"app" / L"components" / L"checksums.sha256";
+                const auto file = FpsPackages(m_baseDirectory) / L"checksums.sha256";
                 if (fs::is_regular_file(file))
                 {
                     std::ifstream in(file);
@@ -712,12 +712,12 @@ namespace gas
                         std::istringstream stream(line);
                         std::string hash, name;
                         stream >> hash >> name;
-                        if (name == "fps-worker\\GenshinFpsWorker.exe" || name == "fps-worker\\UnlockerStub.dll")
-                        {
-                            std::transform(hash.begin(),hash.end(),hash.begin(),[](unsigned char ch){return static_cast<char>(std::tolower(ch));});
-                            if (updates::Sha256(m_baseDirectory / L"app" / fs::path(name)) != winrt::to_hstring(hash).c_str())
-                                fps += L"校验异常：" + fs::path(name).filename().wstring() + L"\n";
-                        }
+                        auto relative=fs::path(name);
+                        if(relative.empty()||relative.has_root_path()||relative.has_parent_path())continue;
+                        std::transform(hash.begin(),hash.end(),hash.begin(),[](unsigned char ch){return static_cast<char>(std::tolower(ch));});
+                        auto installed=FpsPlugin(m_baseDirectory)/relative;
+                        if(!fs::is_regular_file(installed)||updates::Sha256(installed)!=winrt::to_hstring(hash).c_str())
+                            fps+=L"校验异常："+relative.wstring()+L"\n";
                     }
                 }
             }
@@ -762,7 +762,7 @@ namespace gas
             progress(L"正在获取组件…",-1);
             if (fps)
             {
-                auto cache = m_baseDirectory / L"app" / L"components";
+                auto cache = FpsPackages(m_baseDirectory);
                 auto localZip = cache / L"fps-worker.zip";
                 auto localHash = cache / L"fps-worker.zip.sha256";
                 std::wstring expected;
@@ -800,7 +800,7 @@ namespace gas
             if(control)control->Seal();
             auto extracted=stage/L"extracted";
             updates::Extract(archive,extracted,progress);
-            auto target=fps?m_baseDirectory/L"app"/L"fps-worker":LocalReShadeDirectory();
+            auto target=fps?FpsPlugin(m_baseDirectory):LocalReShadeDirectory();
             const std::vector<fs::path> required=fps?
                 std::vector<fs::path>{L"GenshinFpsWorker.exe",L"UnlockerStub.dll",L"LICENSE-FPS-UNLOCKER.txt"}:
                 std::vector<fs::path>{L"inject.exe",L"ReShade64.dll",L"LauncherResource\\INIBuild.exe",

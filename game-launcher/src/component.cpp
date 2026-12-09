@@ -4,6 +4,7 @@
 #include <objbase.h>
 #include <winver.h>
 #include "component.h"
+#include "LauncherCore.h"
 #include <algorithm>
 #include <cctype>
 #include <cwchar>
@@ -77,7 +78,7 @@ Result install(fs::path const& root,fs::path const& target,gas::updates::Package
         fs::create_directories(stage);
         auto archive=stage/L"package.zip";
         auto unpacked=stage/L"unpacked",backup=stage/L"backup";
-        auto cache=root/L"components";gas::updates::RejectReparsePath(cache);fs::create_directories(cache);
+        auto cache=gas::ShadePackages(root);gas::updates::RejectReparsePath(cache);fs::create_directories(cache);
         auto cached=cache/package.name;auto checksum=cached;checksum+=L".sha256";
         gas::updates::RejectReparsePath(cached);gas::updates::RejectReparsePath(checksum);
         progress(L"正在校验发行包缓存…",-1);auto digest=gas::updates::PackageDigest(package,control);
