@@ -196,6 +196,7 @@ void MainWindow::OnLoaded(IInspectable const&,RoutedEventArgs const&){
         });
         if(!warnings.empty())SetProgress(warnings,-1);
         loaded=true;
+        gas::updates::CleanupManagerDownloads(root);
         gas::diagnostics::TraceStartup("MainWindow.loaded.complete");
     }catch(...){gas::diagnostics::TraceCurrentException("MainWindow.loaded.exception");syncing=false;SetProgress(L"加载配置失败："+Error(),-1);}
     ScheduleStartupReveal(loaded);

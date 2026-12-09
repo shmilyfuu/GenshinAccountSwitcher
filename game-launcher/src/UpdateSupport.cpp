@@ -14,6 +14,7 @@
 #include <regex>
 #include <tuple>
 #include <stdexcept>
+#include <exception>
 #include <sstream>
 #include <cwctype>
 
@@ -436,6 +437,23 @@ namespace gas::updates
                 throw std::runtime_error("update-journal");
         }
 
+        void MoveUpdatePath(fs::path const& from,fs::path const& to,bool replace,char const* operation)
+        {
+            RejectReparsePath(from);RejectReparsePath(to);
+            // Directory moves stay on the same volume. Use ordinary rename semantics
+            // rather than file replacement/write-through flags for directories.
+            const bool directory=fs::is_directory(from);
+            const DWORD flags=directory?0:(MOVEFILE_WRITE_THROUGH|(replace?MOVEFILE_REPLACE_EXISTING:0));
+            DWORD error=ERROR_SUCCESS;
+            for(unsigned attempt=0;attempt<21;++attempt){
+                if(MoveFileExW(from.c_str(),to.c_str(),flags))return;
+                error=GetLastError();
+                if(error!=ERROR_SHARING_VIOLATION&&error!=ERROR_LOCK_VIOLATION&&error!=ERROR_ACCESS_DENIED&&error!=ERROR_USER_MAPPED_FILE)break;
+                if(attempt<20)Sleep(500);
+            }
+            throw std::runtime_error(std::string(operation)+" (Win32="+std::to_string(error)+")");
+        }
+
         void ApplyFiles(fs::path const& stage,fs::path const& root,Progress const& progress)
         {
             auto extracted=stage/L"extracted";
@@ -453,37 +471,39 @@ namespace gas::updates
             winrt::handle transaction{raw};
             fs::create_directory(backup);
             bool appBacked=false,entryInstalled=false,appInstalled=false;
-            auto move=[](fs::path const& from,fs::path const& to,DWORD flags=0){
-                if(!MoveFileExW(from.c_str(),to.c_str(),flags|MOVEFILE_WRITE_THROUGH))
-                    throw std::runtime_error("update-file-move");
-            };
+            const bool replaceEntry=Sha256(entry)!=Sha256(newEntry);
             try
             {
                 if(GameRunning(root))throw std::runtime_error("update-game-running");
                 progress(L"正在备份程序文件…",0.1);
-                fs::copy_file(entry,oldEntry);
+                if(replaceEntry)fs::copy_file(entry,oldEntry);
                 WriteInstallMarker(stage/L"installing");
                 // Replace the bootstrap atomically before moving the runtime so the
                 // recovery-capable entry point remains available throughout installation.
-                move(newEntry,entry,MOVEFILE_REPLACE_EXISTING);entryInstalled=true;
-                move(app,oldApp);appBacked=true;
+                if(replaceEntry){
+                    progress(L"正在更新程序入口…",0.15);
+                    MoveUpdatePath(newEntry,entry,true,"update-bootstrap-replace");entryInstalled=true;
+                }
+                progress(L"正在备份运行目录…",0.25);
+                MoveUpdatePath(app,oldApp,false,"update-runtime-backup");appBacked=true;
                 if(GameRunning(root))throw std::runtime_error("update-game-running");
                 progress(L"正在安装程序文件…",0.5);
-                move(newApp,app);appInstalled=true;
+                MoveUpdatePath(newApp,app,false,"update-runtime-install");appInstalled=true;
                 WriteInstallMarker(stage/L"complete");
                 progress(L"程序文件安装完成",1);
             }
             catch(...)
             {
-                bool failed=false;
-                auto restore=[&](fs::path const& from,fs::path const& to,DWORD flags=0){
-                    if(!MoveFileExW(from.c_str(),to.c_str(),flags|MOVEFILE_WRITE_THROUGH))failed=true;
-                };
-                if(appInstalled)restore(app,newApp);
-                if(appBacked&&!failed)restore(oldApp,app);
-                if(entryInstalled&&!failed)restore(oldEntry,entry,MOVEFILE_REPLACE_EXISTING);
-                if(failed)throw std::runtime_error("update-rollback-failed");
-                throw;
+                auto original=std::current_exception();
+                try{
+                    if(appInstalled)MoveUpdatePath(app,newApp,false,"rollback-new-runtime");
+                    if(appBacked)MoveUpdatePath(oldApp,app,false,"rollback-old-runtime");
+                    if(entryInstalled)MoveUpdatePath(oldEntry,entry,true,"rollback-bootstrap");
+                }catch(...){
+                    // Leave the transaction and backup for startup recovery.
+                    throw std::runtime_error("update-rollback-failed: "+Failure());
+                }
+                std::rethrow_exception(original);
             }
         }
     }
@@ -570,6 +590,73 @@ namespace gas::updates
         RejectReparsePath(work);
         fs::create_directories(work);
         return work;
+    }
+
+    namespace {
+        fs::path ManagerDownloadRoot(fs::path const& root){
+            return root/L"data"/L"updates"/L"downloads";
+        }
+        fs::path CachedManagerArchive(Package const& package,fs::path const& root,Progress const& progress,DownloadControl* control){
+            if(package.kind!=Kind::Manager||!ParseVersion(package.tag))throw std::runtime_error("update-cache-version");
+            progress(L"正在获取更新包校验信息…",-1);
+            const auto digest=PackageDigest(package,control);
+            auto folder=ManagerDownloadRoot(root)/package.tag/digest;
+            auto archive=folder/L"GameLauncher-Windows-x64.zip";
+            auto partial=folder/L"GameLauncher-Windows-x64.zip.part";
+            RejectReparsePath(folder);RejectReparsePath(archive);RejectReparsePath(partial);
+            fs::create_directories(folder);
+            if(fs::is_regular_file(archive)){
+                progress(L"正在校验本地更新包…",-1);
+                if(Sha256(archive)==digest){
+                    if(control)control->Check();
+                    progress(L"使用已校验的本地更新包",1);
+                    return archive;
+                }
+            }
+            // Reuse a complete verified archive left by an earlier installer.
+            for(auto const& e:fs::directory_iterator(UpdateWorkDirectory(root))){
+                if(!e.is_directory()||!e.path().filename().wstring().starts_with(L".app-update-"))continue;
+                auto candidate=e.path()/L"package.zip";
+                try{
+                    RejectReparsePath(candidate);
+                    if(!fs::is_regular_file(candidate)||Sha256(candidate)!=digest)continue;
+                    fs::copy_file(candidate,partial,fs::copy_options::overwrite_existing);
+                    if(Sha256(partial)!=digest)throw std::runtime_error("update-cache-copy");
+                    MoveUpdatePath(partial,archive,true,"update-cache-commit");
+                    if(control)control->Check();
+                    progress(L"使用已校验的本地更新包",1);
+                    return archive;
+                }catch(DownloadCancelled const&){throw;}catch(...){}
+            }
+            auto verified=package;verified.digest=digest;
+            DownloadVerified(verified,partial,progress,digest,control);
+            MoveUpdatePath(partial,archive,true,"update-cache-commit");
+            return archive;
+        }
+    }
+
+    void CleanupManagerDownloads(fs::path const& root) noexcept
+    {
+        try{
+            auto cache=ManagerDownloadRoot(root);RejectReparsePath(cache);
+            if(!fs::is_directory(cache))return;
+            for(auto const& version:fs::directory_iterator(cache)){
+                RejectReparsePath(version.path());
+                auto tag=version.path().filename().wstring();
+                if(!version.is_directory()||!ParseVersion(tag)||CompareVersions(tag,gas::kAppVersion)>0)continue;
+                for(auto const& entry:fs::directory_iterator(version.path())){
+                    RejectReparsePath(entry.path());
+                    if(!entry.is_directory()||!HashValid(entry.path().filename().wstring()))continue;
+                    for(auto name:{L"GameLauncher-Windows-x64.zip",L"GameLauncher-Windows-x64.zip.part"}){
+                        auto file=entry.path()/name;RejectReparsePath(file);
+                        if(fs::is_regular_file(file))fs::remove(file);
+                    }
+                    if(fs::is_empty(entry.path()))fs::remove(entry.path());
+                }
+                if(fs::is_empty(version.path()))fs::remove(version.path());
+            }
+            if(fs::is_empty(cache))fs::remove(cache);
+        }catch(...){}
     }
 
     void RemoveFinishedStage(fs::path const& stage) noexcept
@@ -711,14 +798,13 @@ namespace gas::updates
     {
         if(package.kind!=Kind::Manager||CompareVersions(package.tag,gas::kAppVersion)<=0||GameRunning(root))
             throw std::runtime_error("update-not-applicable");
+        auto archive=CachedManagerArchive(package,root,progress,control);
         GUID id{};if(FAILED(CoCreateGuid(&id)))throw std::runtime_error("update-stage");
         wchar_t guid[64]{};StringFromGUID2(id,guid,64);
         auto stage=UpdateWorkDirectory(root)/(L".app-update-"+std::wstring(guid));
         RejectReparsePath(root);fs::create_directory(stage);
         try
         {
-            auto archive=stage/L"package.zip";
-            DownloadVerified(package,archive,progress,{},control);
             if(control)control->Seal();
             auto extracted=stage/L"extracted";
             Extract(archive,extracted,progress);
@@ -777,7 +863,8 @@ namespace gas::updates
         }
         catch(std::exception const& e){error=W(winrt::to_hstring(e.what()));}
         catch(...){error=L"update-error";}
-        if(!success&&validatedContext&&error!=L"update-rollback-failed")RemoveFinishedStage(stage);
+        const bool rollbackFailed=error.starts_with(L"update-rollback-failed");
+        if(!success&&validatedContext&&!rollbackFailed)RemoveFinishedStage(stage);
         co_await ui;
         bar.IsIndeterminate(false);
         if(success)
@@ -792,7 +879,7 @@ namespace gas::updates
         }
         else
         {
-            status.Text(winrt::hstring(L"安装失败："+error+(error==L"update-rollback-failed"?L"\n请保留更新目录中的备份文件。":L"\n请重新启动管理器后重试。")));
+            status.Text(winrt::hstring(L"安装失败："+error+(rollbackFailed?L"\n请保留更新目录中的备份文件。":L"\n更新包已保留，重新启动后可重试安装。")));
             close.IsEnabled(true);
         }
     }

@@ -15,8 +15,14 @@ namespace {
     }
     void MovePath(fs::path const& from,fs::path const& to){
         CheckPath(from);CheckPath(to);
-        if(!MoveFileExW(from.c_str(),to.c_str(),MOVEFILE_WRITE_THROUGH))
-            throw std::runtime_error("update-recovery-move");
+        const DWORD flags=fs::is_directory(from)?0:MOVEFILE_WRITE_THROUGH;
+        for(unsigned attempt=0;attempt<21;++attempt){
+            if(MoveFileExW(from.c_str(),to.c_str(),flags))return;
+            const auto error=GetLastError();
+            if(attempt==20||(error!=ERROR_ACCESS_DENIED&&error!=ERROR_SHARING_VIOLATION&&error!=ERROR_LOCK_VIOLATION&&error!=ERROR_USER_MAPPED_FILE))
+                throw std::runtime_error("update-recovery-move: "+std::to_string(error));
+            Sleep(500);
+        }
     }
     void CompleteRecovery(fs::path const& stage){
         auto marker=stage/L"complete",temporary=stage/L"complete.tmp";
