@@ -103,9 +103,15 @@ def main():
             record["assets"].append({"name": path.name, "digest": "sha256:" + cnb.sha(path),
                                      "size": path.stat().st_size})
         entries = previous["releases"] if previous else []
+        record["assets"].sort(key=lambda asset: asset["name"])
         old = next((e for e in entries if e["tag_name"] == record["tag_name"]), None)
-        if old and old != record:
-            raise RuntimeError("Upstream release assets changed for existing version")
+        if old:
+            old_assets = old["assets"]
+            if len({asset["name"] for asset in old_assets}) != len(old_assets):
+                raise RuntimeError("Duplicate OpenHoYoShade manifest assets")
+            normalized = {**old, "assets": sorted(old_assets, key=lambda asset: asset["name"])}
+            if normalized != record:
+                raise RuntimeError("Upstream release assets changed for existing version")
         entries = [e for e in entries if e["tag_name"] != record["tag_name"]] + [record]
         content = (json.dumps({"schema": 1, "project": PROJECT, "releases": entries},
                               ensure_ascii=False, indent=2) + "\n").encode()
